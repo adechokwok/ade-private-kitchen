@@ -1368,14 +1368,14 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     if (!draftReady) { setNotice("菜单草稿正在恢复，请稍候"); return; }
     cacheDraft(banquetOrderId || "free", currentDraft);
     const snapshots = parseDishSnapshot(order);
-    const reusedItems: BanquetItem[] = parseItems(order).map((item) => {
+    const reusedItems: BanquetItem[] = parseItems(order).flatMap((item): BanquetItem[] => {
       const existingDish = dishCatalog.find((d) => d.id === item.dishId);
       const snap = snapshots.find((s) => s.dishId === item.dishId);
-      if (existingDish) return { dishId: existingDish.id, course: courseForDish(existingDish) };
+      if (existingDish) return [{ dishId: existingDish.id, course: courseForDish(existingDish) }];
       if (snap) {
-        return {
+        return [{
           dishId: item.dishId,
-          course: "main" as BanquetCourse,
+          course: "main",
           snapshot: {
             id: item.dishId,
             name: snap.name,
@@ -1389,10 +1389,10 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             emoji: "🍽️",
             tone: "custom",
           },
-        };
+        }];
       }
-      return null;
-    }).filter((item): item is BanquetItem => Boolean(item));
+      return [];
+    });
     setBanquetOrderId("");
     setBanquetItems(sortBanquetItemsByCourse(reusedItems));
     setBanquetTitle(`${order.customerName}同款家宴`);
