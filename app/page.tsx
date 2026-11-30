@@ -2911,7 +2911,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 </div>
               </section>
 
-              <section className="bulk-recipe-import panel" aria-labelledby="bulk-recipe-import-title">
+              <section className="bulk-recipe-import panel" aria-labelledby="bulk-recipe-import-title" hidden aria-hidden="true" style={{ display: "none" }}>
                 <div className="bulk-import-heading">
                   <div><span>RECIPE LIBRARY IMPORT</span><h2 id="bulk-recipe-import-title">批量导入菜谱库</h2><p>把整理好的 JSON 菜谱一次合并进服务器菜谱库；先预览，再确认导入。</p></div>
                   <em>自动备份 · 失败回滚</em>

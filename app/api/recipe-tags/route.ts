@@ -65,8 +65,8 @@ async function tagBatchWithAi(batch: DishForTagging[], apiKey: string, model: st
     name: dish.name,
     category: dish.category,
     flavor: dish.flavor,
-    ingredients: dish.ingredients.map((item) => item.name).filter(Boolean).slice(0, 20),
-    description: dish.description.slice(0, 80),
+    ingredients: dish.ingredients.map((item) => item.name).filter(Boolean).slice(0, 16),
+    description: dish.description.slice(0, 60),
   }));
 
   const systemPrompt = `你是“阿德小厨房”的菜品标签整理专家。你必须严格从以下 9 个固定标准标签中选择，禁止创造任何新标签或附带括号解释：
@@ -94,12 +94,18 @@ ${STANDARD_DIETARY_TAGS.join("、")}
       ],
       response_format: { type: "json_object" },
       temperature: 0.15,
-      max_tokens: 2400,
+      max_tokens: 1800,
       enable_thinking: false,
     }),
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(45000),
   });
-  const payload = await response.json() as ChatCompletionPayload;
+  const text = await response.text();
+  let payload: ChatCompletionPayload;
+  try {
+    payload = JSON.parse(text) as ChatCompletionPayload;
+  } catch {
+    throw new Error(`通义千问接口返回异常（HTTP ${response.status}）`);
+  }
   if (!response.ok) throw new Error(payload.error?.message || "通义千问打标接口调用失败");
   const parsed = parseJsonObject(messageText(payload));
   const results = Array.isArray(parsed.results) ? parsed.results : [];
@@ -115,19 +121,24 @@ ${STANDARD_DIETARY_TAGS.join("、")}
   return map;
 }
 
-async function handlePOST(request: Request) {
+export async function POST(request: Request) {
   const denied = chefApiGuard(request);
   if (denied) return denied;
   try {
-    const payload = await request.json() as { action?: unknown; updates?: unknown };
+    const payload = await request.json() as {
+      action?: unknown;
+      updates?: unknown;
+      offset?: unknown;
+      limit?: unknown;
+    };
     const action = payload.action === "preview" || payload.action === "apply" ? payload.action : "";
     if (!action) return Response.json({ error: "无效的操作类型" }, { status: 400 });
 
     await ensureMenuLibrary();
 
     if (action === "preview") {
-      const rows = await getDb().select().from(customDishes);
-      const dishes: DishForTagging[] = rows.map((row) => ({
+      const rows = (await getDb().select().from(customDishes)).sort((a, b) => a.id.localeCompare(b.id));
+      const allDishes: DishForTagging[] = rows.map((row) => ({
         id: row.id,
         name: row.name,
         category: row.category,
@@ -138,17 +149,23 @@ async function handlePOST(request: Request) {
         currentTags: parseList<string>(row.dietary),
       }));
 
+      const rawOffset = typeof payload.offset === "number" && Number.isFinite(payload.offset) ? Math.max(0, Math.floor(payload.offset)) : 0;
+      const hasLimit = typeof payload.limit === "number" && Number.isFinite(payload.limit) && payload.limit > 0;
+      const effectiveLimit = hasLimit ? Math.min(30, Math.max(1, Math.floor(payload.limit as number))) : allDishes.length;
+      const slice = allDishes.slice(rawOffset, rawOffset + effectiveLimit);
+      const nextOffset = rawOffset + slice.length < allDishes.length ? rawOffset + slice.length : null;
+
       const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
       const model = process.env.OPENAI_RECIPE_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || "qwen3-vl-plus";
       const aiResults = new Map<string, StandardDietaryTag[]>();
       let mode: "ai" | "local-fallback" = "local-fallback";
       let warning = "";
 
-      if (apiKey && dishes.length) {
+      if (apiKey && slice.length) {
         try {
-          const batchSize = 20;
-          for (let offset = 0; offset < dishes.length; offset += batchSize) {
-            const batch = dishes.slice(offset, offset + batchSize);
+          const batchSize = 15;
+          for (let offset = 0; offset < slice.length; offset += batchSize) {
+            const batch = slice.slice(offset, offset + batchSize);
             const batchMap = await tagBatchWithAi(batch, apiKey, model);
             batchMap.forEach((tags, id) => aiResults.set(id, tags));
           }
@@ -159,7 +176,7 @@ async function handlePOST(request: Request) {
         }
       }
 
-      const items = dishes.map((dish) => {
+      const items = slice.map((dish) => {
         const suggestedTags = aiResults.get(dish.id) || inferDietaryTagsFromRecipe(dish);
         const changed = JSON.stringify(dish.currentTags) !== JSON.stringify(suggestedTags);
         return {
@@ -177,13 +194,17 @@ async function handlePOST(request: Request) {
         model: mode === "ai" ? model : "local-rules",
         warning,
         standardTags: STANDARD_DIETARY_TAGS,
-        total: items.length,
+        total: allDishes.length,
+        offset: rawOffset,
+        limit: effectiveLimit,
+        nextOffset,
+        hasMore: nextOffset !== null,
         changedCount: items.filter((item) => item.changed).length,
         items,
       });
     }
 
-    // action === "apply"
+    // action === "apply" (only writes acquire withDataWrite)
     const rawUpdates = Array.isArray(payload.updates) ? payload.updates : [];
     if (!rawUpdates.length || rawUpdates.length > 1000) {
       return Response.json({ error: "没有需要保存的标签更新" }, { status: 400 });
@@ -197,27 +218,25 @@ async function handlePOST(request: Request) {
     }
     if (!sanitized.length) return Response.json({ error: "没有有效的菜品标签数据" }, { status: 400 });
 
-    const backupDir = path.join(getDataDir(), "import-backups");
-    await mkdir(backupDir, { recursive: true });
-    const backupFile = `before-tag-normalize-${new Date().toISOString().replaceAll(":", "-")}.sqlite`;
-    await getSqlite().backup(path.join(backupDir, backupFile));
+    return await withDataWrite(async () => {
+      const backupDir = path.join(getDataDir(), "import-backups");
+      await mkdir(backupDir, { recursive: true });
+      const backupFile = `before-tag-normalize-${new Date().toISOString().replaceAll(":", "-")}.sqlite`;
+      await getSqlite().backup(path.join(backupDir, backupFile));
 
-    const sqlite = getSqlite();
-    let updated = 0;
-    sqlite.transaction(() => {
-      const stmt = sqlite.prepare("UPDATE custom_dishes SET dietary = ? WHERE id = ?");
-      for (const item of sanitized) {
-        const result = stmt.run(JSON.stringify(item.dietary), item.id);
-        updated += result.changes;
-      }
-    })();
+      const sqlite = getSqlite();
+      let updated = 0;
+      sqlite.transaction(() => {
+        const stmt = sqlite.prepare("UPDATE custom_dishes SET dietary = ? WHERE id = ?");
+        for (const item of sanitized) {
+          const result = stmt.run(JSON.stringify(item.dietary), item.id);
+          updated += result.changes;
+        }
+      })();
 
-    return Response.json({ ok: true, updated, backupFile });
+      return Response.json({ ok: true, updated, backupFile });
+    });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "标签规范化失败，请稍后重试" }, { status: 500 });
   }
-}
-
-export async function POST(...args: Parameters<typeof handlePOST>) {
-  return withDataWrite(() => handlePOST(...args));
 }

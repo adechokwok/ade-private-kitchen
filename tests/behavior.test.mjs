@@ -348,6 +348,11 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     const preview = await api("/api/recipe-tags", { action: "preview" }, true);
     assert.equal(preview.status, 200);
     assert.ok(Array.isArray(preview.data.items) && preview.data.items.length > 0);
+    const paged = await api("/api/recipe-tags", { action: "preview", offset: 0, limit: 2 }, true);
+    assert.equal(paged.status, 200);
+    assert.equal(paged.data.items.length, 2);
+    assert.equal(paged.data.hasMore, preview.data.total > 2);
+    assert.equal(paged.data.nextOffset, preview.data.total > 2 ? 2 : null);
     const sample = preview.data.items[0];
     const applied = await api("/api/recipe-tags", { action: "apply", updates: [{ id: sample.id, dietary: ["可素食", "不辣", "无麸质（若确认酱油）"] }] }, true);
     assert.equal(applied.status, 200);

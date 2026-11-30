@@ -17,12 +17,26 @@ type PreviewResponse = {
   model: string;
   warning?: string;
   total: number;
+  offset?: number;
+  limit?: number;
+  nextOffset?: number | null;
+  hasMore?: boolean;
   changedCount: number;
   items: PreviewItem[];
   error?: string;
 };
 
 const SPICE_TAGS = new Set<StandardDietaryTag>(["不辣", "微辣", "香辣"]);
+const PREVIEW_BATCH_SIZE = 15;
+
+async function parseJsonResponse<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`服务器响应超时或返回异常（HTTP ${response.status}），请稍后重试`);
+  }
+}
 
 export function DietaryTagNormalizer({
   onApplied,
@@ -32,6 +46,7 @@ export function DietaryTagNormalizer({
   onNotice: (message: string) => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [applying, setApplying] = useState(false);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [items, setItems] = useState<PreviewItem[]>([]);
@@ -39,25 +54,71 @@ export function DietaryTagNormalizer({
 
   const runPreview = async () => {
     setLoading(true);
+    setProgress({ done: 0, total: 0 });
     try {
-      const response = await fetch("/api/recipe-tags", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "preview" }),
-      });
-      const data = await response.json() as PreviewResponse;
-      if (!response.ok) throw new Error(data.error || "标签预览生成失败");
-      setPreview(data);
-      setItems(data.items || []);
+      const collected: PreviewItem[] = [];
+      let offset = 0;
+      let total = 0;
+      let usedAi = false;
+      let usedFallback = false;
+      let resolvedModel = "local-rules";
+      let firstWarning = "";
+
+      while (true) {
+        const response = await fetch("/api/recipe-tags", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "preview", offset, limit: PREVIEW_BATCH_SIZE }),
+        });
+        const data = await parseJsonResponse<PreviewResponse>(response);
+        if (!response.ok) throw new Error(data.error || "标签预览生成失败");
+
+        total = data.total ?? collected.length;
+        if (data.mode === "ai") {
+          usedAi = true;
+          resolvedModel = data.model || resolvedModel;
+        } else {
+          usedFallback = true;
+        }
+        if (data.warning && !firstWarning) firstWarning = data.warning;
+
+        const batchItems = Array.isArray(data.items) ? data.items : [];
+        collected.push(...batchItems);
+        setProgress({ done: collected.length, total });
+
+        if (!data.hasMore || data.nextOffset === null || data.nextOffset === undefined || !batchItems.length) {
+          break;
+        }
+        offset = data.nextOffset;
+      }
+
+      const finalChanged = collected.filter((item) => item.changed).length;
+      const summary: PreviewResponse = {
+        mode: usedAi ? "ai" : "local-fallback",
+        model: usedAi ? resolvedModel : "local-rules",
+        warning: firstWarning || undefined,
+        total: collected.length,
+        changedCount: finalChanged,
+        items: collected,
+      };
+      setPreview(summary);
+      setItems(collected);
+
+      const modeLabel = usedAi && usedFallback
+        ? "通义千问 AI（部分批次自动回退本地规则）"
+        : usedAi
+          ? "通义千问 AI"
+          : "本地规则";
       onNotice(
-        data.warning
-          ? data.warning
-          : `已完成 ${data.total} 道菜标签分析（${data.mode === "ai" ? "通义千问 AI" : "本地规则"}），其中 ${data.changedCount} 道有更新`,
+        firstWarning && !usedAi
+          ? firstWarning
+          : `已完成 ${collected.length} 道菜标签分析（${modeLabel}），其中 ${finalChanged} 道有更新`,
       );
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "标签分析失败，请稍后重试");
     } finally {
       setLoading(false);
+      setProgress(null);
     }
   };
 
@@ -96,7 +157,7 @@ export function DietaryTagNormalizer({
           updates: items.map((item) => ({ id: item.id, dietary: item.suggestedTags })),
         }),
       });
-      const data = await response.json() as { ok?: boolean; updated?: number; backupFile?: string; error?: string };
+      const data = await parseJsonResponse<{ ok?: boolean; updated?: number; backupFile?: string; error?: string }>(response);
       if (!response.ok || !data.ok) throw new Error(data.error || "批量写入标签失败");
       setPreview(null);
       setItems([]);
@@ -119,7 +180,7 @@ export function DietaryTagNormalizer({
           <span>STANDARD DIETARY TAGS · AI</span>
           <h2 id="tag-normalizer-title">一键 AI 规范菜品标签</h2>
         </div>
-        <small>固定 9 标签 · 先预览后写入</small>
+        <small>固定 9 标签 · 分批分析 · 先预览后写入</small>
       </div>
       <div className="tag-normalizer-intro">
         <p>统一使用以下 9 个标准标签，自动清理重复的“素食/可素食”与冗长括号说明；只更新标签，不改动菜品照片、做法与上下架状态。</p>
@@ -128,7 +189,13 @@ export function DietaryTagNormalizer({
         </div>
         <div className="tag-normalizer-actions">
           <button type="button" className="primary-button" onClick={() => void runPreview()} disabled={loading || applying}>
-            {loading ? "AI 正在批量分析全部菜品（约需 20–40 秒）…" : preview ? "重新 AI 分析预览" : "一键 AI 规范全部菜品标签"}
+            {loading
+              ? progress && progress.total > 0
+                ? `AI 正在分批分析（${progress.done} / ${progress.total} 道）…`
+                : "AI 正在分批分析菜品标签…"
+              : preview
+                ? "重新 AI 分析预览"
+                : "一键 AI 规范全部菜品标签"}
             <span>→</span>
           </button>
           {preview && (
