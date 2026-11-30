@@ -1384,7 +1384,12 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             flavor: "家常风味",
             minutes: snap.minutes || 30,
             baseServings: snap.baseServings || 4,
-            ingredients: snap.ingredients || [],
+            ingredients: (snap.ingredients || []).map((ing) => ({
+              name: ing.name,
+              amount: ing.amount,
+              unit: ing.unit,
+              type: (["生鲜", "蔬菜", "调料", "其他"].includes(ing.type) ? ing.type : "其他") as Ingredient["type"],
+            })),
             steps: snap.steps || [],
             emoji: "🍽️",
             tone: "custom",
