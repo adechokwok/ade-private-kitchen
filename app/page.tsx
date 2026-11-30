@@ -11,6 +11,7 @@ import { activeGuestOrderStorageKey, isGuestOrderToken } from "./order-memory";
 import { normalizeIngredientAmount } from "./ingredient-units";
 import { DataTransferPanel } from "./components/data-transfer-panel";
 import { DeleteOrderDialog } from "./components/delete-order-dialog";
+import { DietaryTagNormalizer } from "./components/dietary-tag-normalizer";
 import { DishLightbox } from "./components/dish-lightbox";
 import { ImageDropField } from "./components/image-drop-field";
 import { InviteQrDialog } from "./components/invite-qr-dialog";
@@ -358,7 +359,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const dishCatalog: Dish[] = customDishes;
   const allDishes = useMemo(() => dishCatalog.filter((dish) => dish.active !== false && dish.available !== false), [dishCatalog]);
   const availableDietaryTags = useMemo(
-    () => Array.from(new Set(allDishes.flatMap((dish) => cleanGuestDietaryTags(dish.dietary)))).slice(0, 8),
+    () => Array.from(new Set(allDishes.flatMap((dish) => cleanGuestDietaryTags(dish.dietary)))).slice(0, 9),
     [allDishes],
   );
   const searchedDishes = useMemo(() => {
@@ -2931,6 +2932,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 </div>
               </section>
 
+              <DietaryTagNormalizer onApplied={() => void loadDishes()} onNotice={setNotice} />
               <section className="category-manager panel">
                 <div className="panel-title"><div><span>MENU TYPES</span><h2>菜品类型管理</h2></div><small>新增 · 改名 · 排序 · 删除</small></div>
                 <div className="category-manager-body"><form onSubmit={addCategory}><input className="category-new-emoji" name="emoji" maxLength={16} placeholder="Emoji" aria-label="新分类 Emoji" /><input name="name" maxLength={30} required placeholder="新增类型，例如：烧烤" /><button>＋ 添加类型</button></form><p className="category-emoji-help">每个大类都可以填一个 Emoji；删除大类只会把其中菜品移到“未分类”，不会删除菜谱。</p><div className="category-manager-list">{managedCategories.map((category, index) => <div key={category.id}><label className="category-emoji-editor"><span>图标</span><input key={`${category.id}-${category.emoji}`} defaultValue={category.emoji || ""} maxLength={16} placeholder={categoryEmoji[category.name] || "•"} aria-label={`${category.name}的 Emoji 图标`} onBlur={(event) => updateCategoryEmoji(category, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label><span>{category.name}<small>{customDishes.filter((dish) => dish.category === category.name).length} 道</small></span><div><button type="button" onClick={() => moveCategory(category, -1)} disabled={index === 0} aria-label={`上移${category.name}`}>↑</button><button type="button" onClick={() => moveCategory(category, 1)} disabled={index === managedCategories.length - 1} aria-label={`下移${category.name}`}>↓</button><button type="button" onClick={() => renameCategory(category)}>改名</button><button type="button" className="danger" onClick={() => deleteCategory(category)} disabled={category.name === "未分类"}>{category.name === "未分类" ? "保留" : "删除"}</button></div></div>)}</div></div>

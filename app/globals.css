@@ -3101,3 +3101,161 @@ footer span { letter-spacing: .12em; } footer p { opacity: .48; font: 11px syste
     padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* ===== AI Dietary Tag Normalizer Panel ===== */
+.tag-normalizer {
+  padding: 20px 22px;
+  display: grid;
+  gap: 16px;
+}
+.tag-normalizer-intro {
+  display: grid;
+  gap: 12px;
+}
+.tag-normalizer-intro > p {
+  margin: 0;
+  color: #6b5d51;
+  font: 12px/1.7 system-ui, sans-serif;
+}
+.tag-normalizer-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tag-normalizer-pool span {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(158, 62, 50, 0.22);
+  background: #faf4ec;
+  color: #7d3629;
+  font: 600 11px system-ui, sans-serif;
+}
+.tag-normalizer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.tag-normalizer-actions .primary-button,
+.tag-normalizer-footer .primary-button {
+  width: auto;
+  padding-inline: 20px;
+}
+.tag-normalizer-actions button.quiet {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #d9c8b6;
+  border-radius: 10px;
+  background: #fff;
+  color: #6b5d51;
+  font: 600 12px system-ui, sans-serif;
+  cursor: pointer;
+}
+.tag-normalizer-preview {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(45, 36, 28, 0.1);
+}
+.tag-normalizer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tag-normalizer-summary strong {
+  display: block;
+  font-size: 14px;
+  color: #1f1a16;
+}
+.tag-normalizer-summary small {
+  color: #7a6a5d;
+  font: 11px system-ui, sans-serif;
+}
+.tag-normalizer-filter {
+  display: flex;
+  gap: 6px;
+}
+.tag-normalizer-filter button {
+  padding: 6px 12px;
+  border: 1px solid #d9c8b6;
+  border-radius: 999px;
+  background: #fffdf9;
+  color: #5c4f45;
+  font: 600 11px system-ui, sans-serif;
+  cursor: pointer;
+}
+.tag-normalizer-filter button.active {
+  border-color: #1f1a16;
+  background: #1f1a16;
+  color: #fff;
+}
+.tag-normalizer-list {
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.tag-normalizer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 11px 13px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  border-radius: 11px;
+  background: #fffdf9;
+}
+.tag-normalizer-row.is-changed {
+  border-color: rgba(158, 62, 50, 0.24);
+  background: #fffaf4;
+}
+.tag-normalizer-dish {
+  min-width: 180px;
+  flex: 1 1 220px;
+}
+.tag-normalizer-dish strong {
+  display: block;
+  font-size: 13px;
+  color: #1f1a16;
+}
+.tag-normalizer-dish small {
+  display: block;
+  margin-top: 2px;
+  color: #827061;
+  font: 11px/1.45 system-ui, sans-serif;
+}
+.tag-normalizer-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tag-normalizer-pills button {
+  padding: 4px 9px;
+  border: 1px solid #dfd2c3;
+  border-radius: 999px;
+  background: #fff;
+  color: #7c6d60;
+  font: 600 11px system-ui, sans-serif;
+  cursor: pointer;
+}
+.tag-normalizer-pills button.active {
+  border-color: #9e3e32;
+  background: #9e3e32;
+  color: #fff;
+}
+.tag-normalizer-empty {
+  margin: 0;
+  padding: 20px;
+  text-align: center;
+  color: #7a6a5d;
+  font-size: 12px;
+}
+.tag-normalizer-footer {
+  display: flex;
+  justify-content: flex-end;
+}

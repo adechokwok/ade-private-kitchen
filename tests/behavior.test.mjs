@@ -343,6 +343,18 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     const edited = await api("/api/pantry", { id: created.data.item.id, amount: 2, unit: "kg", action: "set" }, true, "PATCH");
     assert.equal(edited.data.item.amount, 2000); assert.equal(edited.data.item.unit, "g");
   });
+  await t.test("recipe-tags previews and applies standardized dietary tags with auth guard", async () => {
+    assert.equal((await api("/api/recipe-tags", { action: "preview" })).status, 401);
+    const preview = await api("/api/recipe-tags", { action: "preview" }, true);
+    assert.equal(preview.status, 200);
+    assert.ok(Array.isArray(preview.data.items) && preview.data.items.length > 0);
+    const sample = preview.data.items[0];
+    const applied = await api("/api/recipe-tags", { action: "apply", updates: [{ id: sample.id, dietary: ["可素食", "不辣", "无麸质（若确认酱油）"] }] }, true);
+    assert.equal(applied.status, 200);
+    assert.equal(applied.data.updated, 1);
+    const refreshed = (await api("/api/dishes", undefined, true)).data.dishes.find((d) => d.id === sample.id);
+    assert.deepEqual(refreshed.dietary, ["不辣", "素食", "无麸质"]);
+  });
   await t.test("unchanged order lists return a conditional 304 and invalidate on read receipts or archive", async () => {
     const first = await fetch(base + "/api/orders", { headers: { cookie } }); assert.equal(first.status, 200);
     const etag = first.headers.get("etag"); assert.ok(etag);

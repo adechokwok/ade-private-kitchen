@@ -1,4 +1,5 @@
 import { displayIngredientAmount } from "./ingredient-units";
+import { normalizeDietaryTags } from "./dietary-tags";
 import { BUILTIN_MENU_FONTS, SYSTEM_MENU_FONT, TEMPLATE_DEFAULT_FONTS, type MenuFont } from "./menu-fonts-shared";
 import type {
   BanquetCourse,
@@ -186,5 +187,7 @@ export function formatGuestDietaryTag(raw: string) {
 
 export function cleanGuestDietaryTags(tags?: string[]) {
   if (!tags?.length) return [];
+  const normalized = normalizeDietaryTags(tags);
+  if (normalized.length) return normalized;
   return Array.from(new Set(tags.map(formatGuestDietaryTag).filter(Boolean)));
 }
