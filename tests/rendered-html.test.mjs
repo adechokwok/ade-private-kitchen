@@ -196,7 +196,7 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /mobile-menu-browser/);
   assert.match(page, /mobile-ade-picks/);
   assert.match(page, /desktop-ade-picks/);
-  assert.match(page, /TODAY'S NOTE/);
+  assert.match(page, /hero-editorial/);
   assert.match(page, /ade-signature\.png/);
   assert.match(page, /Adecho\.Kwok 手写签名/);
   assert.match(page, /imageLightboxDish/);
@@ -217,7 +217,7 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /chefSubmitUnlocked && invite\.mode === "shared"/);
   assert.match(page, /guestSubmitUnlocked && !sharedDinner\.orderToken/);
   assert.match(page, /onClick=\{handleInviteLogoTap\}/);
-  assert.match(page, /!isSharedInvite && kitchenOpen/);
+  assert.match(page, /isSharedInvite \? \(sharedAggregatePortionCount > 0/);
   assert.doesNotMatch(page, /每位朋友都能看到这张汇总单；选好后由任意一位通知主厨/);
   assert.match(page, /这桌已选 \{total\} 份/);
   assert.match(page, /shared-guest-grid/);
