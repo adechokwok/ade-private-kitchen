@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { withDataWrite } from "../../../storage/maintenance";
 import { validMealDate } from "../../kitchen-domain";
 import { and, desc, eq } from "drizzle-orm";
@@ -170,8 +171,24 @@ export async function GET(request: Request) {
   try {
     await ensureOrdersSchema();
     const rows = await getDb().select().from(orders).orderBy(desc(orders.createdAt));
-    const version = rows.reduce((latest, row) => [row.createdAt, row.statusUpdatedAt, row.dishesUpdatedAt, row.publishedMenuUpdatedAt, row.archivedAt].sort().at(-1)! > latest ? [row.createdAt, row.statusUpdatedAt, row.dishesUpdatedAt, row.publishedMenuUpdatedAt, row.archivedAt].sort().at(-1)! : latest, "");
-    const etag = `W/\"orders-${rows.length}-${version}\"`;
+    const fingerprint = createHash("sha256")
+      .update(rows.map((row) => [
+        row.id,
+        row.status,
+        row.createdAt,
+        row.statusUpdatedAt,
+        row.statusReadAt,
+        row.dishesUpdatedAt,
+        row.publishedMenuUpdatedAt,
+        row.menuReadAt,
+        row.archivedAt,
+        row.mealDate,
+        row.note,
+        row.progressNote,
+      ].join("|")).join("\n"))
+      .digest("base64url")
+      .slice(0, 24);
+    const etag = `W/"orders-${rows.length}-${fingerprint}"`;
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
     return Response.json({ orders: rows }, { headers: { etag, "cache-control": "private, no-cache" } });
   } catch (error) {

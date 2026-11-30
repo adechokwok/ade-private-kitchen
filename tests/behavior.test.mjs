@@ -343,10 +343,26 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     const edited = await api("/api/pantry", { id: created.data.item.id, amount: 2, unit: "kg", action: "set" }, true, "PATCH");
     assert.equal(edited.data.item.amount, 2000); assert.equal(edited.data.item.unit, "g");
   });
-  await t.test("unchanged order lists return a conditional 304", async () => {
+  await t.test("unchanged order lists return a conditional 304 and invalidate on read receipts or archive", async () => {
     const first = await fetch(base + "/api/orders", { headers: { cookie } }); assert.equal(first.status, 200);
     const etag = first.headers.get("etag"); assert.ok(etag);
     const second = await fetch(base + "/api/orders", { headers: { cookie, "if-none-match": etag } }); assert.equal(second.status, 304);
+    const created = await api("/api/orders", normal); assert.equal(created.status, 201);
+    const done = await api("/api/orders", { id: created.data.order.id, action: "update-status", status: "done", progressNote: "开饭啦" }, true, "PATCH");
+    assert.equal(done.status, 200);
+    const beforeRead = await fetch(base + "/api/orders", { headers: { cookie } });
+    const etagBeforeRead = beforeRead.headers.get("etag"); assert.ok(etagBeforeRead);
+    const guestBeforeArchive = await fetch(base + `/api/order-status/${created.data.orderToken}`);
+    const guestEtagBeforeArchive = guestBeforeArchive.headers.get("etag"); assert.ok(guestEtagBeforeArchive);
+    const readAck = await api(`/api/order-status/${created.data.orderToken}`, { action: "read-status", updateKey: done.data.order.statusUpdatedAt });
+    assert.equal(readAck.status, 200);
+    const afterRead = await fetch(base + "/api/orders", { headers: { cookie, "if-none-match": etagBeforeRead } });
+    assert.equal(afterRead.status, 200);
+    const archived = await api("/api/orders", { id: created.data.order.id, action: "archive-order" }, true, "PATCH");
+    assert.equal(archived.status, 200);
+    const guestAfterArchive = await fetch(base + `/api/order-status/${created.data.orderToken}`, { headers: { "if-none-match": guestEtagBeforeArchive } });
+    assert.equal(guestAfterArchive.status, 200);
+    assert.ok((await guestAfterArchive.json()).order.archivedAt);
   });
   await t.test("complete menu drafts round-trip and reject stale revisions", async () => {
     let draft = { items: [], title: "删除所有菜仍保留", template: "romance", templateName: "二人世界", date: "2026-10-02", time: "19:30", fontId: "zcool-xiaowei", showDescriptions: false, subtitle: "验收", occasion: "朋友相聚", chefCredit: "阿德", guestCount: 2, courseEdits: { main: { label: "手工标题", english: "CUSTOM" } }, dishEdits: {}, message: "手工祝福" };
@@ -391,6 +407,9 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     await writeFile(path.join(temp, "uploads/dish-images/cola-wings"), bytes);
     const response = await fetch(base + "/api/dish-images/cola-wings"); assert.equal(response.status, 200);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+    const thumb = await fetch(base + "/api/dish-images/cola-wings?size=thumb"); assert.equal(thumb.status, 200);
+    const thumbEtag = thumb.headers.get("etag"); assert.ok(thumbEtag);
+    assert.equal((await fetch(base + "/api/dish-images/cola-wings?size=thumb", { headers: { "if-none-match": thumbEtag } })).status, 304);
     await mkdir(path.join(temp, "uploads/dinner-journals/00000000-0000-4000-8000-000000000000"), { recursive: true });
     await writeFile(path.join(temp, "uploads/dinner-journals/00000000-0000-4000-8000-000000000000/0"), bytes);
     const journal = await fetch(base + "/api/journal-images/00000000-0000-4000-8000-000000000000/0");

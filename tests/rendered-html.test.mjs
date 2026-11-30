@@ -3,8 +3,20 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("ships the private menu and chef workflow", async () => {
-  const [page, globalStyles, nextConfig, ordersRoute, dishRoute, imageRoute, remoteImagePreviewRoute, importRoute, adminImportRoute, bulkImportRoute, copyRoute, copyStyle, shoppingRoute, categoryRoute, pantryRoute, inviteRoute, inviteTokenRoute, orderStatusRoute, statusClient, orderMemory, journalRoute, kitchenStatusRoute, schema, database, layout, manifest, appIconAsset, appleIconAsset, shareImageAsset, chefInterviewAsset] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  const [pageModules, globalStyles, nextConfig, ordersRoute, dishRoute, imageRoute, remoteImagePreviewRoute, importRoute, adminImportRoute, bulkImportRoute, copyRoute, copyStyle, shoppingRoute, categoryRoute, pantryRoute, inviteRoute, inviteTokenRoute, orderStatusRoute, statusClient, orderMemory, journalRoute, kitchenStatusRoute, schema, database, layout, manifest, appIconAsset, appleIconAsset, shareImageAsset, chefInterviewAsset] = await Promise.all([
+    Promise.all([
+      readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/kitchen-types.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/kitchen-helpers.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/image-crop.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/image-drop-field.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/dish-lightbox.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/status-update-dialog.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/data-transfer-panel.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/order-success-dialog.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/delete-order-dialog.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/invite-qr-dialog.tsx", import.meta.url), "utf8"),
+    ]).then((files) => files.join("\n")),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../next.config.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/orders/route.ts", import.meta.url), "utf8"),
@@ -35,6 +47,7 @@ test("ships the private menu and chef workflow", async () => {
     readFile(new URL("../public/wechat-share.jpg", import.meta.url)),
     readFile(new URL("../public/chef-interview-light.png", import.meta.url)),
   ]);
+  const page = pageModules;
   await assert.rejects(
     readFile(new URL("../app/api/dishes/duplicate/route.ts", import.meta.url), "utf8"),
     { code: "ENOENT" },

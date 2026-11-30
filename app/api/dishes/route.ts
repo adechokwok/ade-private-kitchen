@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { withDataWrite } from "../../../storage/maintenance";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { ensureCustomDishesSchema, ensureMenuLibrary, ensureOrdersSchema, getDb, getSqlite, getUploads, registerDishCategory } from "../../../db";
 import { customDishes, menuCategories, orders } from "../../../db/schema";
 import { chefApiGuard, isChefRequest } from "../../chef-auth";
@@ -141,12 +142,16 @@ export async function GET(request: Request) {
       || left.createdAt.localeCompare(right.createdAt));
     const fullAccess = isChefRequest(request);
     const presented = rows.map(presentDish);
-    return Response.json({ dishes: fullAccess ? presented : presented.filter((dish) => dish.active && dish.available).map((dish) => ({
+    const dishes = fullAccess ? presented : presented.filter((dish) => dish.active && dish.available).map((dish) => ({
       id: dish.id, name: dish.name, category: dish.category, description: dish.description, slogan: dish.slogan,
       imageUrl: dish.imageUrl, imagePosition: dish.imagePosition, gallery: dish.gallery, active: dish.active, isCustom: true, emoji: dish.emoji, tone: dish.tone,
       flavor: "", minutes: 0, baseServings: 4, ingredients: [], steps: [], source: "",
       featured: dish.featured, available: dish.available, soldOut: dish.soldOut, seasons: [], occasions: [], dietary: dish.dietary, sortOrder: dish.sortOrder,
-    })) });
+    }));
+    const payload = JSON.stringify({ dishes });
+    const etag = `W/"dishes-${fullAccess ? "chef" : "guest"}-${createHash("sha256").update(payload).digest("base64url").slice(0, 24)}"`;
+    if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+    return new Response(payload, { headers: { "content-type": "application/json; charset=utf-8", etag, "cache-control": "private, no-cache" } });
   } catch (error) {
     return Response.json({ error: errorMessage(error) }, { status: 500 });
   }
@@ -375,25 +380,26 @@ async function handleDELETE(request: Request) {
     const [existing] = await getDb().select().from(customDishes).where(eq(customDishes.id, id)).limit(1);
     if (!existing) return Response.json({ error: "没有找到这道菜" }, { status: 404 });
     await ensureOrdersSchema();
-    const orderRows = await getDb().select().from(orders);
-    for (const order of orderRows) {
-      let items: Array<{ dishId: string }> = [];
-      let snapshots: Array<{ dishId: string; name: string; baseServings: number; ingredients: unknown[]; steps?: string[]; minutes?: number; recipeSummary?: string; source?: string; difficulty?: string }> = [];
-      try { items = JSON.parse(order.dishes); } catch { /* 忽略损坏的旧记录 */ }
-      try { snapshots = JSON.parse(order.dishSnapshot); } catch { /* 从空快照补齐 */ }
-      if (items.some((item) => item.dishId === id) && !snapshots.some((item) => item.dishId === id)) {
-        let ingredients: unknown[] = [];
-        try { ingredients = JSON.parse(existing.ingredients); } catch { /* 保留空配方 */ }
-        let steps: string[] = [];
-        try { steps = JSON.parse(existing.steps); } catch { /* 保留空步骤 */ }
-        snapshots.push({ dishId: id, name: existing.name, baseServings: existing.baseServings || 4, ingredients, steps, minutes: existing.minutes, recipeSummary: existing.recipeSummary, source: existing.source, difficulty: existing.difficulty });
-        await getDb().update(orders).set({ dishSnapshot: JSON.stringify(snapshots) }).where(eq(orders.id, order.id));
+    const orderRows = await getDb().select().from(orders).where(like(orders.dishes, `%${id}%`));
+    const dishIngredients = (() => { try { return JSON.parse(existing.ingredients) as unknown[]; } catch { return []; } })();
+    const dishSteps = (() => { try { return JSON.parse(existing.steps) as string[]; } catch { return []; } })();
+    const sqlite = getSqlite();
+    sqlite.transaction(() => {
+      for (const order of orderRows) {
+        let items: Array<{ dishId: string }> = [];
+        let snapshots: Array<{ dishId: string; name: string; baseServings: number; ingredients: unknown[]; steps?: string[]; minutes?: number; recipeSummary?: string; source?: string; difficulty?: string }> = [];
+        try { items = JSON.parse(order.dishes); } catch { /* 忽略损坏的旧记录 */ }
+        try { snapshots = JSON.parse(order.dishSnapshot); } catch { /* 从空快照补齐 */ }
+        if (items.some((item) => item.dishId === id) && !snapshots.some((item) => item.dishId === id)) {
+          snapshots.push({ dishId: id, name: existing.name, baseServings: existing.baseServings || 4, ingredients: dishIngredients, steps: dishSteps, minutes: existing.minutes, recipeSummary: existing.recipeSummary, source: existing.source, difficulty: existing.difficulty });
+          getDb().update(orders).set({ dishSnapshot: JSON.stringify(snapshots) }).where(eq(orders.id, order.id)).run();
+        }
       }
-    }
+      getDb().delete(customDishes).where(eq(customDishes.id, id)).run();
+    })();
     if (isLocalDishImageUrl(existing.imageUrl, id)) await getUploads().delete(`dish-images/${id}`);
     const gallery = (() => { try { return JSON.parse(existing.gallery) as string[]; } catch { return []; } })();
     for (let index = 0; index < gallery.length; index += 1) await getUploads().delete(`dish-gallery/${id}/${index}`);
-    await getDb().delete(customDishes).where(eq(customDishes.id, id));
     normalizeCategoryDishOrder(existing.category);
     return Response.json({ ok: true });
   } catch (error) {

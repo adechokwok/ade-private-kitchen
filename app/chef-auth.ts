@@ -39,21 +39,32 @@ export function verifyChefPassword(candidate: string) {
   return timingSafeEqual(expectedDigest, candidateDigest);
 }
 
+let cachedFileSecret: { path: string; value: string } | null = null;
+
 function sessionSecret() {
   const configured = process.env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 32) return configured;
   ensureDataDirectories();
   const secretPath = path.join(getDataDir(), ".session-secret");
+  if (cachedFileSecret && cachedFileSecret.path === secretPath) return cachedFileSecret.value;
   try {
     const saved = readFileSync(secretPath, "utf8").trim();
-    if (saved.length >= 32) return saved;
+    if (saved.length >= 32) {
+      cachedFileSecret = { path: secretPath, value: saved };
+      return saved;
+    }
   } catch { /* 首次启动时创建 */ }
   const created = randomBytes(48).toString("base64url");
   try {
     writeFileSync(secretPath, created, { mode: 0o600, flag: "wx" });
+    cachedFileSecret = { path: secretPath, value: created };
     return created;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return readFileSync(secretPath, "utf8").trim();
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      const saved = readFileSync(secretPath, "utf8").trim();
+      cachedFileSecret = { path: secretPath, value: saved };
+      return saved;
+    }
     throw error;
   }
 }

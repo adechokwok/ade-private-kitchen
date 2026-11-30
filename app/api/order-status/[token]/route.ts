@@ -37,7 +37,7 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
   let [journalRow] = await getDb().select().from(dinnerJournals).where(eq(dinnerJournals.orderId, order.id)).limit(1);
   if (!journalRow && order.inviteId) [journalRow] = await getDb().select().from(dinnerJournals).where(and(eq(dinnerJournals.inviteId, order.inviteId), eq(dinnerJournals.orderId, ""))).limit(1);
   if (journalRow) journal = { ...journalRow, imageUrls: parseList(journalRow.imageUrls) };
-  const etag = `W/\"order-${order.statusUpdatedAt}-${order.dishesUpdatedAt}-${order.publishedMenuUpdatedAt}-${order.statusReadAt}-${order.menuReadAt}-${journalRow?.updatedAt || ""}\"`;
+  const etag = `W/"order-${order.statusUpdatedAt}-${order.dishesUpdatedAt}-${order.publishedMenuUpdatedAt}-${order.statusReadAt}-${order.menuReadAt}-${order.archivedAt}-${order.mealDate}-${journalRow?.updatedAt || ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const guestDishSnapshot = parseList(order.dishSnapshot).map((raw: unknown) => {
     const dish = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};

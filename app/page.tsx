@@ -2,425 +2,104 @@
 
 import { ArchiveCardArc, ArchiveSideNotes, MenuCardCourses } from "./components/menu-card-content";
 
-import { ChangeEvent, DragEvent as ReactDragEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { kitchenDate, courseForRecipe, procurementKey } from "./kitchen-domain";
 import { categories, type Dish, type Ingredient } from "./menu";
 import { activeGuestOrderStorageKey, isGuestOrderToken } from "./order-memory";
-import { displayIngredientAmount, normalizeIngredientAmount } from "./ingredient-units";
-import { BackupStatusPanel } from "./components/backup-status-panel";
+import { normalizeIngredientAmount } from "./ingredient-units";
+import { DataTransferPanel } from "./components/data-transfer-panel";
+import { DeleteOrderDialog } from "./components/delete-order-dialog";
+import { DishLightbox } from "./components/dish-lightbox";
+import { ImageDropField } from "./components/image-drop-field";
+import { InviteQrDialog } from "./components/invite-qr-dialog";
 import { MenuFontLibrary } from "./components/menu-font-library";
+import { OrderSuccessDialog } from "./components/order-success-dialog";
+import { StatusUpdateDialog } from "./components/status-update-dialog";
 import { prepareMenuArtworkForExport } from "./menu-export";
 import { normalizedIngredientName, prepActionForIngredient, shoppingLocation } from "./procurement-domain";
-import { productionItemsForOrder, type ProductionDishSnapshot } from "./production-menu";
+import { productionItemsForOrder } from "./production-menu";
 import { PUBLIC_SITE_ORIGIN } from "./site-origin";
-import { BUILTIN_MENU_FONTS, SYSTEM_MENU_FONT, TEMPLATE_DEFAULT_FONTS, menuFontCss, type MenuFont } from "./menu-fonts-shared";
-
-type Cart = Record<string, number>;
-type OrderItem = { dishId: string; quantity: number };
-type DishSnapshot = ProductionDishSnapshot;
-type PublishedMenuDish = { name: string; description: string; recipeSnapshot?: DishSnapshot };
-type PublishedMenuCourse = { id: BanquetCourse; label: string; english: string; dishes: PublishedMenuDish[] };
-type PublishedMenu = { title: string; date: string; time?: string; message: string; template: BanquetTemplate; templateName: string; subtitle: string; occasion: string; fontId?: BanquetFontId; showDescriptions?: boolean; guestCount?: number; chefCredit?: string; courses: PublishedMenuCourse[] };
-type Order = {
-  id: string;
-  customerName: string;
-  mealDate: string;
-  guestCount: number;
-  note: string;
-  dishes: string;
-  dishSnapshot: string;
-  dishesUpdatedAt: string;
-  inviteId: string;
-  guestToken: string;
-  progressNote: string;
-  statusUpdatedAt: string;
-  statusReadAt: string;
-  publishedMenu: string;
-  publishedMenuUpdatedAt: string;
-  menuReadAt: string;
-  archivedAt: string;
-  status: "new" | "confirmed" | "shopping" | "preparing" | "done" | "cancelled";
-  createdAt: string;
-};
-type ManagedDish = Dish & { active: boolean; isCustom: true; createdAt?: string };
-type IngredientRow = Ingredient & { rowId: string };
-type MenuCategory = { id: string; name: string; emoji: string; sortOrder: number };
-type PantryItem = { id: string; name: string; amount: number; unit: string; type: Ingredient["type"]; location: string };
-type RecipeDraft = {
-  name: string;
-  category: string;
-  description: string;
-  slogan: string;
-  flavor: string;
-  minutes: number;
-  baseServings?: number;
-  source: string;
-  ingredients: Ingredient[];
-  steps: string[];
-  confidenceNotes: string[];
-  featured?: boolean;
-  available?: boolean;
-  soldOut?: boolean;
-  seasons?: string[];
-  occasions?: string[];
-  dietary?: string[];
-  imagePosition?: string;
-  difficulty?: string;
-  recipeSummary?: string;
-  missingChecks?: string[];
-  substitutions?: Array<{ ingredient: string; alternatives: string[]; note: string }>;
-};
-type BulkRecipePreview = {
-  total: number;
-  toInsert: number;
-  toUpdate: number;
-  categories: string[];
-  sampleNames: string[];
-  fingerprint: string;
-  fileName: string;
-};
-type BulkRecipeResult = { total: number; inserted: number; updated: number; totalDishes: number; backupFile: string };
-type DinnerInvite = { id: string; token: string; title: string; message: string; mealDate: string; theme: "warm" | "romance" | "fine" | "festival"; dishIds: string[]; recommendedDishIds: string[]; mode: "single" | "shared"; sharedOrderId?: string; active: boolean; createdAt: string };
-type SharedDinner = { mode: "shared"; guests: Array<{ id: string; displayName: string }>; selections: Array<{ guestId: string; displayName: string; items: OrderItem[] }>; aggregate: OrderItem[]; guestToken: string; guestId: string; orderToken: string };
-type DinnerJournal = { id: string; inviteId: string; orderId: string; title: string; note: string; imageUrls: string[]; updatedAt?: string; createdAt: string };
-type RecipeScreenshot = { id: string; file: File; preview: string; rotation: 0 | 90 | 180 | 270 };
-type ImageCrop = { x: number; y: number; zoom: number };
-type BanquetCourse = "starter" | "main" | "staple" | "soup";
-type BanquetItem = { dishId: string; course: BanquetCourse; snapshot?: Dish };
-type BanquetDraft = { template: BanquetTemplate; items: BanquetItem[]; title: string; templateName: string; date: string; time?: string; message: string; subtitle: string; occasion: string; chefCredit: string; fontId?: BanquetFontId; showDescriptions?: boolean; guestCount: number; courseEdits: Partial<Record<BanquetCourse, { label: string; english: string }>>; dishEdits: Record<string, { name: string; description: string }> };
-type BanquetTemplate = "home" | "romance" | "fine" | "spring" | "midautumn" | "birthday" | "housewarming" | "summer" | "christmas" | "brunch" | "jiangnan" | "hotpot" | "birthday-party" | "archive-ledger" | "xuan-paper" | "ingredient-atlas" | "antique-post" | "bistro-handwritten";
-type BanquetFontId = string;
-type ChefView = "accepting" | "shopping" | "cooking" | "serving" | "menuManager" | "invitations" | "journals" | "dataTransfer";
-type StatusUpdateDraft = { orderId: string; status: Order["status"]; note: string };
-
-const acceptedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const acceptedImageInputTypes = "image/jpeg,image/png,image/webp,image/gif";
-const maximumImageBytes = 6 * 1024 * 1024;
-
-function ImageDropField({
-  name,
-  multiple = false,
-  maximumFiles = 1,
-  maximumTotalBytes = maximumImageBytes * maximumFiles,
-  className,
-  onChange,
-  onNotice,
-  children,
-}: {
-  name?: string;
-  multiple?: boolean;
-  maximumFiles?: number;
-  maximumTotalBytes?: number;
-  className: string;
-  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
-  onNotice: (message: string) => void;
-  children: ReactNode;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [dragActive, setDragActive] = useState(false);
-
-  const dropFiles = (event: ReactDragEvent<HTMLLabelElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setDragActive(false);
-    const dropped = Array.from(event.dataTransfer.files);
-    if (!dropped.length) return;
-    if (dropped.some((file) => !acceptedImageTypes.has(file.type))) {
-      onNotice("照片仅支持 JPG、PNG、WebP 或 GIF 格式");
-      return;
-    }
-    if (dropped.some((file) => file.size > maximumImageBytes)) {
-      onNotice("每张照片请控制在 6MB 以内");
-      return;
-    }
-    const selected = dropped.slice(0, multiple ? maximumFiles : 1);
-    if (selected.reduce((total, file) => total + file.size, 0) > maximumTotalBytes) {
-      onNotice(`这次选择的照片总大小请控制在 ${Math.round(maximumTotalBytes / 1024 / 1024)}MB 以内`);
-      return;
-    }
-    const input = inputRef.current;
-    if (!input) return;
-    const transfer = new DataTransfer();
-    selected.forEach((file) => transfer.items.add(file));
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    if (dropped.length > selected.length) onNotice(`一次最多上传 ${maximumFiles} 张，已保留前 ${selected.length} 张`);
-  };
-
-  return (
-    <label
-      className={`${className} image-drop-field${dragActive ? " is-dragging" : ""}`}
-      onDragEnter={(event) => {
-        if (!event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        setDragActive(true);
-      }}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-        setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
-      }}
-      onDrop={dropFiles}
-    >
-      <input ref={inputRef} name={name} type="file" multiple={multiple} accept={acceptedImageInputTypes} onChange={onChange} />
-      {children}
-      {dragActive && <em className="image-drop-overlay">松开鼠标，照片就会放进这里</em>}
-    </label>
-  );
-}
-
-const banquetCourses: Array<{ id: BanquetCourse; label: string; english: string }> = [
-  { id: "starter", label: "开胃前菜", english: "APPETIZER" },
-  { id: "main", label: "主厨热菜", english: "MAIN COURSE" },
-  { id: "staple", label: "主食点心", english: "STAPLE" },
-  { id: "soup", label: "汤饮甜品", english: "SOUP & DESSERT" },
-];
-
-const banquetCourseOrder: Record<BanquetCourse, number> = {
-  starter: 0,
-  main: 1,
-  staple: 2,
-  soup: 3,
-};
-
-const banquetFonts: MenuFont[] = [SYSTEM_MENU_FONT, ...BUILTIN_MENU_FONTS.map((font) => ({ id: font.id, name: font.name, style: font.style, kind: font.kind, format: font.format, fileUrl: `/api/menu-fonts/${font.id}/file` }))];
-const validBanquetFonts = new Set<BanquetFontId>(banquetFonts.map((font) => font.id));
-const defaultBanquetFont: BanquetFontId = TEMPLATE_DEFAULT_FONTS.home;
-
-function defaultFontForTemplate(template: BanquetTemplate, fonts: MenuFont[]) {
-  const preferred = TEMPLATE_DEFAULT_FONTS[template] || SYSTEM_MENU_FONT.id;
-  return fonts.some((font) => font.id === preferred) ? preferred : SYSTEM_MENU_FONT.id;
-}
-
-function sortBanquetItemsByCourse(items: BanquetItem[]) {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((left, right) => banquetCourseOrder[left.item.course] - banquetCourseOrder[right.item.course] || left.index - right.index)
-    .map(({ item }) => item);
-}
-
-const banquetTemplates: Array<{ id: BanquetTemplate; name: string; occasion: string; subtitle: string; mark: string; defaultTitle: string; defaultMessage: string }> = [
-  { id: "home", name: "温馨家宴", occasion: "亲友小聚", subtitle: "一桌家常味，都是惦念", mark: "家", defaultTitle: "今晚家宴", defaultMessage: "为喜欢的人认真做一桌饭" },
-  { id: "romance", name: "二人世界", occasion: "约会 · 纪念日", subtitle: "TONIGHT, JUST FOR US", mark: "♡", defaultTitle: "两个人的晚餐", defaultMessage: "把今晚留给好菜，也留给彼此" },
-  { id: "fine", name: "Fine Dining", occasion: "正式晚宴", subtitle: "A PRIVATE DINING EXPERIENCE", mark: "FD", defaultTitle: "主厨私宴", defaultMessage: "一道一道，认真呈上今晚的心意" },
-  { id: "spring", name: "新春团圆", occasion: "春节 · 除夕", subtitle: "岁岁常欢愉，年年皆胜意", mark: "春", defaultTitle: "新春团圆宴", defaultMessage: "围坐一桌，共尝新岁好味" },
-  { id: "midautumn", name: "中秋雅宴", occasion: "中秋 · 赏月", subtitle: "清风明月，人间团圆", mark: "月", defaultTitle: "月下团圆宴", defaultMessage: "月满杯满，愿人长久" },
-  { id: "birthday", name: "生日烛光", occasion: "生日 · 庆祝", subtitle: "MAKE A WISH TONIGHT", mark: "★", defaultTitle: "生日晚宴", defaultMessage: "愿新一岁有好味，也有更多好事发生" },
-  { id: "housewarming", name: "乔迁暖居", occasion: "新家 · 暖房", subtitle: "NEW HOME, WARM TABLE", mark: "宅", defaultTitle: "乔迁暖居宴", defaultMessage: "新居有烟火，往后皆是好日子" },
-  { id: "summer", name: "夏日晚风", occasion: "露台 · 小聚", subtitle: "A BREEZY SUMMER TABLE", mark: "夏", defaultTitle: "夏日晚风宴", defaultMessage: "趁晚风温柔，一起慢慢吃饭" },
-  { id: "christmas", name: "冬日圣诞", occasion: "圣诞 · 冬夜", subtitle: "A COZY WINTER FEAST", mark: "✦", defaultTitle: "冬日圣诞小宴", defaultMessage: "灯火温暖，愿今晚的快乐如约而至" },
-  { id: "brunch", name: "周末早午餐", occasion: "周末 · Brunch", subtitle: "SLOW MORNING, GOOD FOOD", mark: "☀", defaultTitle: "周末早午餐", defaultMessage: "睡到自然醒，再认真吃一顿" },
-  { id: "jiangnan", name: "江南雅集", occasion: "品茶 · 雅聚", subtitle: "烟雨入席，清味成章", mark: "雅", defaultTitle: "江南清雅宴", defaultMessage: "慢品一席江南味，也慢叙这一晚" },
-  { id: "hotpot", name: "围炉夜话", occasion: "火锅 · 好友局", subtitle: "围炉有热气，举筷皆欢喜", mark: "炉", defaultTitle: "今晚围炉", defaultMessage: "锅里滚着热气，桌边坐着想见的人" },
-  { id: "birthday-party", name: "欢乐生日派对", occasion: "生日 · 好友欢聚", subtitle: "CAKE, CHEERS & HAPPY TEARS", mark: "🎂", defaultTitle: "今天你最大", defaultMessage: "愿望交给蜡烛，好吃的交给阿德" },
-  { id: "archive-ledger", name: "复古档案卡", occasion: "好友私厨 · 趣味小聚", subtitle: "A LITTLE ARCHIVE OF GOOD TASTE", mark: "档", defaultTitle: "今日私厨菜单", defaultMessage: "把这一桌好味道，认真登记给老朋友" },
-  { id: "xuan-paper", name: "宣纸手书", occasion: "雅宴 · 私房菜单", subtitle: "一纸清欢，慢尝人间", mark: "笺", defaultTitle: "一席清味", defaultMessage: "纸短情长，菜热情也热" },
-  { id: "ingredient-atlas", name: "黑底食材图鉴", occasion: "创意菜单 · 主厨私宴", subtitle: "AN INGREDIENT FIELD GUIDE", mark: "鉴", defaultTitle: "风味图鉴", defaultMessage: "从一味食材开始，慢慢认识今晚" },
-  { id: "antique-post", name: "仿古宴帖", occasion: "家宴 · 传统雅集", subtitle: "古帖新宴 · 故友相逢", mark: "帖", defaultTitle: "家宴请帖", defaultMessage: "循着旧帖来赴宴，尝一桌新鲜滋味" },
-  { id: "bistro-handwritten", name: "暖灯手写菜单", occasion: "夜宴 · 好友小馆", subtitle: "TONIGHT AT ADE'S TABLE", mark: "夜", defaultTitle: "今晚菜单", defaultMessage: "灯暖，菜热，熟悉的人刚好都在" },
-];
-
-const statusLabel = { new: "待确认", confirmed: "已确认", shopping: "买菜中", preparing: "制作中", done: "已开饭", cancelled: "已取消" };
-const cookingStages: Array<{ id: Order["status"]; label: string }> = [{ id: "confirmed", label: "接单" }, { id: "shopping", label: "买菜" }, { id: "preparing", label: "制作" }, { id: "done", label: "开饭" }];
-const statusProgressIndex: Record<Order["status"], number> = { new: -1, confirmed: 0, shopping: 1, preparing: 2, done: 3, cancelled: -1 };
-const statusUpdateNotes: Partial<Record<Order["status"], string>> = { confirmed: "饭局确认好啦，我会按时准备。", shopping: "正在挑新鲜食材，等你带着好胃口来。", preparing: "厨房已经开火，香味正在慢慢冒出来。", done: "开饭啦，今晚要吃得开心。", cancelled: "这场饭局先暂停，等我们下次再好好约。" };
-const statusUpdateActionLabel: Partial<Record<Order["status"], string>> = { confirmed: "确认接单", shopping: "开始买菜", preparing: "开始制作", done: "通知开饭", cancelled: "发送取消通知" };
-const statusUpdateSuccessNotice: Partial<Record<Order["status"], string>> = { confirmed: "已确认接单，朋友端已收到进度提醒", shopping: "已开始买菜，朋友端已收到进度提醒", preparing: "已开始制作，朋友端已收到进度提醒" };
-const isArchivedOrder = (order: Order) => Boolean(order.archivedAt);
-const isActiveKitchenOrder = (order: Order) => !isArchivedOrder(order) && order.status !== "done" && order.status !== "cancelled";
-const categoryEmoji: Record<string, string> = {
-  全部: "✦", 未分类: "📥", 家常热炒: "🍳", 江浙风味: "🌿", 川湘小馆: "🌶", 汤羹主食: "🥣", 海鲜: "🦐", 家常菜: "🥢",
-};
-function parseItems(order: Order): OrderItem[] {
-  try {
-    return JSON.parse(order.dishes) as OrderItem[];
-  } catch {
-    return [];
-  }
-}
-
-function parseDishSnapshot(order: Order): DishSnapshot[] {
-  try { return JSON.parse(order.dishSnapshot || "[]") as DishSnapshot[]; } catch { return []; }
-}
-
-function parsePublishedMenu(order?: Order): PublishedMenu | null {
-  if (!order?.publishedMenu) return null;
-  try { return JSON.parse(order.publishedMenu) as PublishedMenu; } catch { return null; }
-}
-
-function formatAmount(value: number, unit: string) {
-  const display = displayIngredientAmount(value, unit);
-  const rounded = Number.isInteger(display.amount) ? display.amount : Number(display.amount.toFixed(1));
-  return `${rounded}${display.unit}`;
-}
-
-function dishThumbnailUrl(value?: string) {
-  if (!value || !value.startsWith("/api/dish-images/")) return value || "";
-  return `${value}${value.includes("?") ? "&" : "?"}size=thumb`;
-}
-
-function sharedGuestStorageKey(token: string) {
-  return `ade-kitchen-shared-guest:${token}`;
-}
-
-function formatClockMinutes(value: number) {
-  const normalized = ((value % 1440) + 1440) % 1440;
-  return `${String(Math.floor(normalized / 60)).padStart(2, "0")}:${String(normalized % 60).padStart(2, "0")}`;
-}
-
-function formatCountdown(milliseconds: number) {
-  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function createClientRowId() {
-  const webCrypto = globalThis.crypto;
-  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
-  if (typeof webCrypto?.getRandomValues === "function") {
-    const values = new Uint8Array(16);
-    webCrypto.getRandomValues(values);
-    return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
-  }
-  return Date.now().toString(16).padStart(16, "0") + Math.floor(Math.random() * Number.MAX_SAFE_INTEGER).toString(16).padStart(16, "0");
-}
-
-const newIngredientRow = (): IngredientRow => ({
-  rowId: createClientRowId(), name: "", amount: 100, unit: "g", type: "生鲜",
-});
-
-const defaultImageCrop: ImageCrop = { x: 50, y: 50, zoom: 1 };
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
-}
-
-function parseImageCrop(value?: string): ImageCrop {
-  if (value === "top") return { x: 50, y: 18, zoom: 1 };
-  if (value === "bottom") return { x: 50, y: 82, zoom: 1 };
-  if (!value || value === "center") return { ...defaultImageCrop };
-  const [rawX, rawY, rawZoom] = value.split(":").map(Number);
-  if (![rawX, rawY, rawZoom].every(Number.isFinite)) return { ...defaultImageCrop };
-  return { x: clamp(rawX, 0, 100), y: clamp(rawY, 0, 100), zoom: clamp(rawZoom, .6, 2.2) };
-}
-
-function serializeImageCrop(crop: ImageCrop) {
-  return `${Math.round(crop.x)}:${Math.round(crop.y)}:${crop.zoom.toFixed(2)}`;
-}
-
-function dishImageStyle(value?: string) {
-  const crop = parseImageCrop(value);
-  return {
-    objectPosition: `${crop.x}% ${crop.y}%`,
-    transform: `scale(${crop.zoom})`,
-    transformOrigin: `${crop.x}% ${crop.y}%`,
-  };
-}
-
-function findSmartImageCrop(image: HTMLImageElement): ImageCrop {
-  const canvas = document.createElement("canvas");
-  const size = 96;
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) return { ...defaultImageCrop, zoom: 1.06 };
-  try {
-    context.drawImage(image, 0, 0, size, size);
-    const pixels = context.getImageData(0, 0, size, size).data;
-    let weightedX = 0;
-    let weightedY = 0;
-    let total = 0;
-    const luminanceAt = (x: number, y: number) => {
-      const offset = (y * size + x) * 4;
-      return pixels[offset] * .299 + pixels[offset + 1] * .587 + pixels[offset + 2] * .114;
-    };
-    for (let y = 2; y < size - 2; y += 2) {
-      for (let x = 2; x < size - 2; x += 2) {
-        const offset = (y * size + x) * 4;
-        const red = pixels[offset];
-        const green = pixels[offset + 1];
-        const blue = pixels[offset + 2];
-        const saturation = Math.max(red, green, blue) - Math.min(red, green, blue);
-        const edge = Math.abs(luminanceAt(x + 2, y) - luminanceAt(x - 2, y)) + Math.abs(luminanceAt(x, y + 2) - luminanceAt(x, y - 2));
-        const centerDistance = Math.hypot(x - size / 2, y - size / 2) / (size * .7);
-        const centerPrior = Math.max(0, 1 - centerDistance) * 24;
-        const score = Math.pow(Math.max(1, edge * 1.45 + saturation * .35 + centerPrior), 1.35);
-        weightedX += x * score;
-        weightedY += y * score;
-        total += score;
-      }
-    }
-    if (!total) return { ...defaultImageCrop, zoom: 1.06 };
-    return {
-      x: clamp(weightedX / total / (size - 1) * 100, 18, 82),
-      y: clamp(weightedY / total / (size - 1) * 100, 16, 84),
-      zoom: 1.06,
-    };
-  } catch {
-    return { ...defaultImageCrop, zoom: 1.06 };
-  }
-}
-
-async function createCroppedCoverFile(image: HTMLImageElement, crop: ImageCrop, fileName: string) {
-  const sourceWidth = image.naturalWidth;
-  const sourceHeight = image.naturalHeight;
-  if (!sourceWidth || !sourceHeight) throw new Error("照片还没有加载完成，请稍等一下再保存");
-  const targetAspect = 1.48;
-  const outputWidth = 1440;
-  const outputHeight = Math.round(outputWidth / targetAspect);
-  const canvas = document.createElement("canvas");
-  canvas.width = outputWidth;
-  canvas.height = outputHeight;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("当前浏览器无法裁切照片");
-  context.fillStyle = "#f5f0e9";
-  context.fillRect(0, 0, outputWidth, outputHeight);
-  const backgroundScale = Math.max(outputWidth / sourceWidth, outputHeight / sourceHeight) * 1.1;
-  const backgroundWidth = sourceWidth * backgroundScale;
-  const backgroundHeight = sourceHeight * backgroundScale;
-  context.save();
-  context.filter = "blur(28px) saturate(.82)";
-  context.globalAlpha = .78;
-  context.drawImage(image, (outputWidth - backgroundWidth) / 2, (outputHeight - backgroundHeight) / 2, backgroundWidth, backgroundHeight);
-  context.restore();
-  context.fillStyle = "rgba(25,20,16,.12)";
-  context.fillRect(0, 0, outputWidth, outputHeight);
-  const baseScale = Math.max(outputWidth / sourceWidth, outputHeight / sourceHeight);
-  const fittedWidth = sourceWidth * baseScale;
-  const fittedHeight = sourceHeight * baseScale;
-  const positionX = crop.x / 100;
-  const positionY = crop.y / 100;
-  const fittedLeft = positionX * (outputWidth - fittedWidth);
-  const fittedTop = positionY * (outputHeight - fittedHeight);
-  const originX = positionX * outputWidth;
-  const originY = positionY * outputHeight;
-  context.save();
-  context.translate(originX, originY);
-  context.scale(crop.zoom, crop.zoom);
-  context.translate(-originX, -originY);
-  context.drawImage(image, fittedLeft, fittedTop, fittedWidth, fittedHeight);
-  context.restore();
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("照片裁切失败")), "image/jpeg", .9));
-  const safeName = fileName.replace(/\.[^.]+$/, "").replace(/[^\w\u4e00-\u9fff-]+/g, "-").slice(0, 50) || "dish-cover";
-  return new File([blob], `${safeName}-cover.jpg`, { type: "image/jpeg", lastModified: Date.now() });
-}
+import { menuFontCss, type MenuFont } from "./menu-fonts-shared";
+import {
+  clamp,
+  createCroppedCoverFile,
+  defaultImageCrop,
+  dishImageStyle,
+  findSmartImageCrop,
+  parseImageCrop,
+  serializeImageCrop,
+} from "./image-crop";
+import {
+  banquetCourses,
+  banquetFonts,
+  banquetTemplates,
+  categoryEmoji,
+  cleanGuestDietaryTags,
+  cookingStages,
+  createClientRowId,
+  defaultBanquetFont,
+  defaultFontForTemplate,
+  dishThumbnailUrl,
+  formatAmount,
+  formatClockMinutes,
+  formatCountdown,
+  isActiveKitchenOrder,
+  isArchivedOrder,
+  newIngredientRow,
+  parseDishSnapshot,
+  parseItems,
+  parsePublishedMenu,
+  sharedGuestStorageKey,
+  sortBanquetItemsByCourse,
+  statusLabel,
+  statusProgressIndex,
+  statusUpdateActionLabel,
+  statusUpdateNotes,
+  statusUpdateSuccessNotice,
+  validBanquetFonts,
+} from "./kitchen-helpers";
+import type {
+  BanquetCourse,
+  BanquetDraft,
+  BanquetFontId,
+  BanquetItem,
+  BanquetTemplate,
+  BulkRecipePreview,
+  BulkRecipeResult,
+  Cart,
+  ChefView,
+  DinnerInvite,
+  DinnerJournal,
+  ImageCrop,
+  IngredientRow,
+  ManagedDish,
+  MenuCategory,
+  Order,
+  OrderItem,
+  PantryItem,
+  PublishedMenu,
+  RecipeDraft,
+  RecipeScreenshot,
+  SharedDinner,
+  StatusUpdateDraft,
+} from "./kitchen-types";
 
 export default function Home({ initialMode = "menu", chefUser = "", initialInviteToken = "", showChefLogout = true }: { initialMode?: "menu" | "chef"; chefUser?: string; initialInviteToken?: string; showChefLogout?: boolean }) {
   const dishFormRef = useRef<HTMLFormElement>(null);
   const dishGridRef = useRef<HTMLDivElement>(null);
+  const pantryBoxRef = useRef<HTMLDivElement>(null);
   const mobileMenuSectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const sharedNameInputRef = useRef<HTMLInputElement>(null);
+  const pendingSharedDishRef = useRef("");
   const banquetPreviewRef = useRef<HTMLDivElement>(null);
   const coverImageRef = useRef<HTMLImageElement>(null);
   const coverDragRef = useRef<{ pointerId: number; clientX: number; clientY: number; crop: ImageCrop } | null>(null);
   const recipeScreenshotUrlsRef = useRef<string[]>([]);
   const shoppingRequestChainsRef = useRef<Record<string, Promise<void>>>({});
   const ordersEtagRef = useRef("");
+  const dishesEtagRef = useRef("");
   const invitePollingRef = useRef(false);
   const inviteEtagRef = useRef("");
   const chefSubmitTapRef = useRef({ count: 0, lastAt: 0 });
@@ -428,9 +107,12 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [guestSubmitUnlockedFor, setGuestSubmitUnlockedFor] = useState("");
   const guestSubmitUnlocked = Boolean(initialInviteToken && guestSubmitUnlockedFor === initialInviteToken);
   const mode = initialMode;
+  const [viewportKind, setViewportKind] = useState<"unknown" | "mobile" | "desktop">("unknown");
   const [chefView, setChefView] = useState<ChefView>("accepting");
   const [activeCategory, setActiveCategory] = useState("全部");
   const [activeMobileCategory, setActiveMobileCategory] = useState("");
+  const [menuSearchQuery, setMenuSearchQuery] = useState("");
+  const [menuDietaryFilter, setMenuDietaryFilter] = useState("");
   const [cart, setCart] = useState<Cart>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -440,6 +122,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [managedCategories, setManagedCategories] = useState<MenuCategory[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
   const [pantryOpen, setPantryOpen] = useState(false);
+  const [pantryEditDraft, setPantryEditDraft] = useState<{ id: string; action: "set" | "consume"; amount: string } | null>(null);
+  const [pantrySaving, setPantrySaving] = useState(false);
   const [editingDish, setEditingDish] = useState<ManagedDish | null>(null);
   const [shoppingChecks, setShoppingChecks] = useState<Record<string, boolean>>({});
   const [shoppingScope, setShoppingScope] = useState("all");
@@ -638,19 +322,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     setImageLightboxDish(dish);
   };
 
-  useEffect(() => {
-    if (!imageLightboxDish) return;
-    const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setImageLightboxDish(null);
-    };
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [imageLightboxDish]);
+  const closeDishLightbox = useCallback(() => setImageLightboxDish(null), []);
 
   useEffect(() => {
     const value = networkImageUrl.trim();
@@ -675,24 +347,47 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     return () => window.clearTimeout(timer);
   }, [networkImageUrl]);
 
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 720px)");
+    const syncViewport = () => setViewportKind(media.matches ? "mobile" : "desktop");
+    syncViewport();
+    media.addEventListener("change", syncViewport);
+    return () => media.removeEventListener("change", syncViewport);
+  }, []);
+
   const dishCatalog: Dish[] = customDishes;
   const allDishes = useMemo(() => dishCatalog.filter((dish) => dish.active !== false && dish.available !== false), [dishCatalog]);
+  const availableDietaryTags = useMemo(
+    () => Array.from(new Set(allDishes.flatMap((dish) => cleanGuestDietaryTags(dish.dietary)))).slice(0, 8),
+    [allDishes],
+  );
+  const searchedDishes = useMemo(() => {
+    const query = menuSearchQuery.trim().toLocaleLowerCase("zh-CN");
+    return allDishes.filter((dish) => {
+      const cleanTags = cleanGuestDietaryTags(dish.dietary);
+      const matchesQuery = !query || [dish.name, dish.category, dish.slogan, dish.description, ...(dish.dietary || []), ...cleanTags]
+        .some((value) => value?.toLocaleLowerCase("zh-CN").includes(query));
+      const matchesDietary = !menuDietaryFilter || cleanTags.includes(menuDietaryFilter);
+      return matchesQuery && matchesDietary;
+    });
+  }, [allDishes, menuDietaryFilter, menuSearchQuery]);
+  const isMenuFiltering = Boolean(menuSearchQuery.trim() || menuDietaryFilter);
   const menuCategories = useMemo(() => managedCategories.length
     ? managedCategories.map((category) => category.name).filter((name) => allDishes.some((dish) => dish.category === name))
     : Array.from(new Set([...categories, ...allDishes.map((dish) => dish.category)])), [managedCategories, allDishes]);
   const filteredDishes = activeCategory === "全部"
-    ? allDishes
-    : allDishes.filter((dish) => dish.category === activeCategory);
+    ? searchedDishes
+    : searchedDishes.filter((dish) => dish.category === activeCategory);
   const recommendedDishes = useMemo(() => allDishes.filter((dish) => dish.featured), [allDishes]);
   const managedCategoryEmoji = useMemo(() => Object.fromEntries(managedCategories.map((category) => [category.name, category.emoji || categoryEmoji[category.name] || "•"])), [managedCategories]);
   const mobileMenuGroups = useMemo(() => {
     const groups: Array<{ name: string; dishes: Dish[] }> = [];
     menuCategories.forEach((category) => {
-      const categoryDishes = allDishes.filter((dish) => dish.category === category);
+      const categoryDishes = searchedDishes.filter((dish) => dish.category === category);
       if (categoryDishes.length) groups.push({ name: category, dishes: categoryDishes });
     });
     return groups;
-  }, [allDishes, menuCategories]);
+  }, [searchedDishes, menuCategories]);
   const recipeLibraryCategories = useMemo(() => {
     const managedNames = managedCategories.map((category) => category.name);
     const managedNameSet = new Set(managedNames);
@@ -725,7 +420,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const isSharedInvite = activeInvite?.mode === "shared";
   const currentSharedGuest = sharedDinner?.guests.find((guest) => guest.id === sharedDinner.guestId);
   const sharedNameRequired = isSharedInvite && (!currentSharedGuest?.displayName.trim() || currentSharedGuest.displayName.trim() === "朋友");
-  const menuSelectionDisabled = menuReadOnly || sharedNameRequired || Boolean(initialInviteToken && (!activeInvite || inviteLoading));
+  const menuSelectionDisabled = menuReadOnly || Boolean(initialInviteToken && (!activeInvite || inviteLoading));
   const brandedInvite = activeInvite && !isSharedInvite ? activeInvite : null;
   const cartItems = allDishes
     .filter((dish) => cart[dish.id])
@@ -763,6 +458,23 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const servingReadyOrders = useMemo(() => activeOrders.filter((order) => order.status === "preparing"), [activeOrders]);
   const servingOrders = useMemo(() => [...servingReadyOrders, ...pendingArchiveOrders], [pendingArchiveOrders, servingReadyOrders]);
   const recentDoneOrders = useMemo(() => archivedOrders.filter((order) => order.status === "done").slice(0, 8), [archivedOrders]);
+  const kitchenHistoryStats = useMemo(() => {
+    const doneArchived = archivedOrders.filter((order) => order.status === "done");
+    const totalDinners = doneArchived.length;
+    const totalGuests = doneArchived.reduce((sum, order) => sum + (order.guestCount || 0), 0);
+    const dishCounts = new Map<string, { name: string; count: number }>();
+    doneArchived.forEach((order) => {
+      const snapshots = parseDishSnapshot(order);
+      parseItems(order).forEach((item) => {
+        const name = snapshots.find((s) => s.dishId === item.dishId)?.name || dishCatalog.find((d) => d.id === item.dishId)?.name || "";
+        if (!name) return;
+        const prev = dishCounts.get(name);
+        dishCounts.set(name, { name, count: (prev?.count || 0) + Math.max(1, item.quantity || 1) });
+      });
+    });
+    const topDishes = Array.from(dishCounts.values()).sort((a, b) => b.count - a.count).slice(0, 5);
+    return { totalDinners, totalGuests, topDishes };
+  }, [archivedOrders, dishCatalog]);
   const cookingOrders = useMemo(() => [...activeOrders].sort((left, right) => left.mealDate.localeCompare(right.mealDate) || left.createdAt.localeCompare(right.createdAt)), [activeOrders]);
   const cookingRecipeCount = new Set(activeOrders.flatMap((order) => productionItemsForOrder(order, dishCatalog).map((item) => item.dishId))).size;
   const cookingGuestCount = activeOrders.reduce((sum, order) => sum + order.guestCount, 0);
@@ -793,7 +505,13 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const updateQuantity = (dishId: string, change: number) => {
     if (!kitchenOpen || submitting) { setNotice("当前暂不能修改选菜"); return; }
     if (initialInviteToken && (!activeInvite || inviteLoading)) { setNotice("邀请菜单正在加载，请稍候再点菜"); return; }
-    if (sharedNameRequired || (activeInvite?.mode === "shared" && !sharedDinner?.guestToken)) { setNotice("请先在上方填写并确认你的称呼，再开始点菜"); return; }
+    if (sharedNameRequired || (activeInvite?.mode === "shared" && !sharedDinner?.guestToken)) {
+      if (change > 0) pendingSharedDishRef.current = dishId;
+      setNotice("先写下你的称呼并点“确认称呼”，确认后会自动为你加上这道菜");
+      sharedNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      window.setTimeout(() => sharedNameInputRef.current?.focus(), 260);
+      return;
+    }
     const next = Math.min(10, Math.max(0, (cartRef.current[dishId] || 0) + change));
     const updated = { ...cartRef.current, [dishId]: next };
     if (!next) delete updated[dishId];
@@ -819,6 +537,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     if (!draftReady) { setNotice("菜单草稿正在恢复，请稍候"); return; }
     cacheDraft(banquetOrderId || "free", currentDraft);
     setBanquetOrderId(orderId);
+    setChefView("banquet");
     const saved = draftCache.current[orderId || "free"]?.draft;
     if (saved) { restoreDraft(saved); return; }
     const order = activeOrders.find((item) => item.id === orderId);
@@ -1075,9 +794,14 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
   const loadDishes = async () => {
     try {
-      const response = await fetch("/api/dishes", { cache: "no-store" });
+      const response = await fetch("/api/dishes", {
+        cache: "no-store",
+        headers: dishesEtagRef.current ? { "if-none-match": dishesEtagRef.current } : {},
+      });
+      if (response.status === 304) return;
       const data = await response.json() as { dishes?: ManagedDish[]; error?: string };
       if (!response.ok) throw new Error(data.error || "菜单加载失败");
+      dishesEtagRef.current = response.headers.get("etag") || "";
       setCustomDishes(data.dishes || []);
       setMenuLoadState("ready");
     } catch (error) {
@@ -1195,8 +919,17 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       try { window.localStorage.setItem(sharedGuestStorageKey(activeInvite.token), data.guestToken); } catch { /* 无痕模式仅保留当前页面 */ }
       sharedGuestNameDirtyRef.current = false;
       setSharedGuestName(displayName);
+      const pendingDishId = pendingSharedDishRef.current;
+      pendingSharedDishRef.current = "";
+      if (pendingDishId) {
+        const nextQty = Math.min(10, (cartRef.current[pendingDishId] || 0) + 1);
+        const updated = { ...cartRef.current, [pendingDishId]: nextQty };
+        cartRef.current = updated;
+        setCart(updated);
+        syncSelection(pendingDishId, nextQty, activeInvite.token, data.guestToken);
+      }
       await loadInvite(activeInvite.token, true);
-      setNotice(`已确认称呼：${displayName}，大家会看到你点的菜`);
+      setNotice(pendingDishId ? `已确认称呼：${displayName}，并为你加上刚才那道菜` : `已确认称呼：${displayName}，大家会看到你点的菜`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "称呼保存失败，请稍后再试"); }
     finally { setSharedGuestSaving(false); }
   };
@@ -1282,11 +1015,19 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   useEffect(() => {
     if (mode === "chef") {
       let timer = 0;
+      const syncVisibleOrders = () => {
+        if (document.visibilityState === "visible") void loadOrders(true);
+      };
       const bootstrap = window.setTimeout(() => {
         loadOrders(); loadDishes(); loadShoppingChecks(); loadCategories(); loadPantry(); loadInvites(); loadRecipePreferences();
-        timer = window.setInterval(() => { if (document.visibilityState === "visible") void loadOrders(true); }, 45000);
+        timer = window.setInterval(syncVisibleOrders, 45000);
+        document.addEventListener("visibilitychange", syncVisibleOrders);
       }, 0);
-      return () => { window.clearTimeout(bootstrap); if (timer) window.clearInterval(timer); };
+      return () => {
+        window.clearTimeout(bootstrap);
+        if (timer) window.clearInterval(timer);
+        document.removeEventListener("visibilitychange", syncVisibleOrders);
+      };
     }
   }, [mode]);
 
@@ -1353,7 +1094,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     const bootstrap = window.setTimeout(() => {
       loadKitchenStatus();
       if (initialInviteToken) loadInvite(initialInviteToken);
-      else { loadDishes(); loadCategories(); }
+      else if (mode === "menu") { loadDishes(); loadCategories(); }
       if (mode === "menu") {
         poll = () => {
           if (document.visibilityState !== "visible") return;
@@ -1597,16 +1338,70 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     setPantryItems((current) => current.filter((candidate) => candidate.id !== item.id));
   };
 
-  const changePantryAmount = async (item: PantryItem, action: "set" | "consume") => {
-    const answer = window.prompt(action === "consume" ? `实际用了多少 ${item.unit} ${item.name}？` : `把 ${item.name} 的库存改为多少 ${item.unit}？`, action === "consume" ? "" : String(item.amount));
-    if (answer === null) return;
-    const amount = Number(answer);
+  const openPantryEdit = (item: PantryItem, action: "set" | "consume") => {
+    setPantryEditDraft({
+      id: item.id,
+      action,
+      amount: action === "consume" ? "" : String(item.amount),
+    });
+  };
+
+  const submitPantryEdit = async (item: PantryItem) => {
+    if (!pantryEditDraft || pantryEditDraft.id !== item.id || pantrySaving) return;
+    const action = pantryEditDraft.action;
+    const amount = Number(pantryEditDraft.amount);
     if (!Number.isFinite(amount) || amount < 0 || (action === "consume" && amount <= 0)) return setNotice("请输入有效数量");
-    const response = await fetch("/api/pantry", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: item.id, amount, unit: item.unit, action }) });
-    const data = await response.json() as { item?: PantryItem; error?: string };
-    if (!response.ok || !data.item) return setNotice(data.error || "库存更新失败");
-    setPantryItems((current) => current.map((candidate) => candidate.id === item.id ? data.item! : candidate));
-    setNotice(action === "consume" ? `已登记 ${item.name} 的实际消耗` : `已更新 ${item.name} 的库存`);
+    setPantrySaving(true);
+    try {
+      const response = await fetch("/api/pantry", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: item.id, amount, unit: item.unit, action }) });
+      const data = await response.json() as { item?: PantryItem; error?: string };
+      if (!response.ok || !data.item) return setNotice(data.error || "库存更新失败");
+      setPantryItems((current) => current.map((candidate) => candidate.id === item.id ? data.item! : candidate));
+      setPantryEditDraft(null);
+      setNotice(action === "consume" ? `已登记 ${item.name} 的实际消耗` : `已更新 ${item.name} 的库存`);
+    } finally {
+      setPantrySaving(false);
+    }
+  };
+
+  const reuseOrderIntoBanquet = (order: Order) => {
+    if (!draftReady) { setNotice("菜单草稿正在恢复，请稍候"); return; }
+    cacheDraft(banquetOrderId || "free", currentDraft);
+    const snapshots = parseDishSnapshot(order);
+    const reusedItems: BanquetItem[] = parseItems(order).map((item) => {
+      const existingDish = dishCatalog.find((d) => d.id === item.dishId);
+      const snap = snapshots.find((s) => s.dishId === item.dishId);
+      if (existingDish) return { dishId: existingDish.id, course: courseForDish(existingDish) };
+      if (snap) {
+        return {
+          dishId: item.dishId,
+          course: "main" as BanquetCourse,
+          snapshot: {
+            id: item.dishId,
+            name: snap.name,
+            category: "主厨热菜",
+            description: snap.recipeSummary || "阿德认真准备的一道菜",
+            flavor: "家常风味",
+            minutes: snap.minutes || 30,
+            baseServings: snap.baseServings || 4,
+            ingredients: snap.ingredients || [],
+            steps: snap.steps || [],
+            emoji: "🍽️",
+            tone: "custom",
+          },
+        };
+      }
+      return null;
+    }).filter((item): item is BanquetItem => Boolean(item));
+    setBanquetOrderId("");
+    setBanquetItems(sortBanquetItemsByCourse(reusedItems));
+    setBanquetTitle(`${order.customerName}同款家宴`);
+    setBanquetDate(kitchenDate());
+    setBanquetGuestCount(order.guestCount || 2);
+    setBanquetCourseEdits({});
+    setBanquetDishEdits({});
+    setChefView("banquet");
+    setNotice(`已复用“${order.customerName}”饭局的 ${reusedItems.length} 道菜，可直接编排新菜单`);
   };
 
   const updateCheckoutField = (field: keyof typeof checkoutDraft, value: string) => {
@@ -1869,7 +1664,21 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       const data = await response.json() as { ok?: boolean; error?: string };
       if (!response.ok || !data.ok) throw new Error(data.error || "删除失败");
       setOrders((current) => current.filter((item) => item.id !== order.id));
-      if (banquetOrderId === order.id) setBanquetOrderId("");
+      delete draftCache.current[order.id];
+      try { window.localStorage.removeItem("ade-banquet-recovery:" + order.id); } catch { /* ignore */ }
+      if (banquetOrderId === order.id) {
+        setBanquetOrderId("");
+        setBanquetItems([]);
+        setBanquetGuestCount(0);
+        setBanquetTitle(activeBanquetTemplate.defaultTitle);
+        setBanquetTemplateName(activeBanquetTemplate.name);
+        setBanquetDate(kitchenDate());
+        setBanquetMessage(activeBanquetTemplate.defaultMessage);
+        setBanquetSubtitle(activeBanquetTemplate.subtitle);
+        setBanquetOccasion(activeBanquetTemplate.occasion);
+        setBanquetCourseEdits({});
+        setBanquetDishEdits({});
+      }
       setOrderPendingDelete(null);
       setNotice(`“${order.customerName}”的饭局已永久删除`);
     } catch (error) {
@@ -1907,6 +1716,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         {!archived && order.status === "shopping" && <button onClick={() => updateOrderStatus(order.id, "preparing")}>开始制作</button>}
         {!archived && order.status === "preparing" && <button className="ready-alert" onClick={() => updateOrderStatus(order.id, "done")}><span aria-hidden="true">🔔</span> 通知开饭 · 强提醒</button>}
         {!archived && order.status === "done" && <button className="archive-confirm" disabled={orderArchiving === order.id} onClick={() => void archiveOrder(order)}><span aria-hidden="true">✓</span> {orderArchiving === order.id ? "正在归档…" : "确认归档这顿饭"}</button>}
+        {archived && <button type="button" className="quiet" onClick={() => reuseOrderIntoBanquet(order)}>复用菜品编排</button>}
         {archived && <button className="quiet" onClick={() => updateOrderStatus(order.id, "confirmed")}>重新打开订单</button>}
         {archived && <button className="delete-order" onClick={() => setOrderPendingDelete(order)}>删除饭局</button>}
         {!archived && order.status !== "done" && <button className="quiet" onClick={() => updateOrderStatus(order.id, "cancelled")}>取消饭局</button>}
@@ -2623,7 +2433,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           <div className="menu-card-footer"><span>—</span><p>{banquetMessage || activeBanquetTemplate.defaultMessage}</p><small>{banquetChefCredit}</small></div>
         </div>
         <button type="button" className="publish-menu-button" disabled={menuPublishing || !selectedBanquetOrder || !banquetDishes.length} onClick={() => void publishBanquetMenu()}><span aria-hidden="true">↗</span><strong>{menuPublishing ? "正在推送菜单…" : parsePublishedMenu(selectedBanquetOrder) ? "更新朋友端正式菜单" : "推送到点菜人的进度页"}</strong><small>{selectedBanquetOrder ? `发给 ${selectedBanquetOrder.customerName} · 之后修改可再次推送` : "自由菜单可直接导出 PNG、JPG 或 PDF"}</small></button>
-        <div className="preview-actions"><button type="button" className="quiet" onClick={() => { setBanquetItems([]); setBanquetOrderId(""); setBanquetGuestCount(0); setBanquetDishEdits({}); setBanquetCourseEdits({}); }}>清空重排</button><div className="export-options" aria-label="导出菜单格式"><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("png")}>{menuExporting === "png" ? "生成中…" : "PNG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("jpeg")}>{menuExporting === "jpeg" ? "生成中…" : "JPG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("pdf")}>{menuExporting === "pdf" ? "生成中…" : "PDF 文件"}</button></div></div>
+        <div className="preview-actions"><button type="button" className="quiet" onClick={() => { setBanquetItems([]); setBanquetOrderId(""); setBanquetGuestCount(0); setBanquetTitle(activeBanquetTemplate.defaultTitle); setBanquetTemplateName(activeBanquetTemplate.name); setBanquetDate(kitchenDate()); setBanquetMessage(activeBanquetTemplate.defaultMessage); setBanquetSubtitle(activeBanquetTemplate.subtitle); setBanquetOccasion(activeBanquetTemplate.occasion); setBanquetDishEdits({}); setBanquetCourseEdits({}); }}>清空重排</button><div className="export-options" aria-label="导出菜单格式"><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("png")}>{menuExporting === "png" ? "生成中…" : "PNG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("jpeg")}>{menuExporting === "jpeg" ? "生成中…" : "JPG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("pdf")}>{menuExporting === "pdf" ? "生成中…" : "PDF 文件"}</button></div></div>
         <p className="preview-tip">推送后，朋友的实时进度页会自动出现这张菜单；PNG、JPG 适合发微信，PDF 适合留存。</p>
       </aside>
     </section>
@@ -2634,7 +2444,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   }
 
   const today = kitchenDate();
-  const statusUpdateOrder = statusUpdateDraft ? orders.find((order) => order.id === statusUpdateDraft.orderId) : null;
+  const statusUpdateOrder = statusUpdateDraft ? orders.find((order) => order.id === statusUpdateDraft.orderId) ?? null : null;
 
   return (
     <main className={mode === "menu" ? "friend-menu" : "chef-shell"}>
@@ -2645,8 +2455,20 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           <span><strong>阿德小厨房</strong><small>只招待我喜欢的人</small></span>
         </Link>
         <nav className="mode-switch" aria-label="页面切换">
-          <Link className={mode === "menu" ? "active" : ""} href="/">朋友点菜</Link>
-          <Link className={mode === "chef" ? "active" : ""} href="/chef">主厨入口</Link>
+          {mode === "menu" ? (
+            <div className="topbar-guest-actions">
+              <span className={`topbar-kitchen-pill${kitchenOpen ? "" : " closed"}`}>
+                <i aria-hidden="true" />
+                <span>{kitchenOpen ? "今日营业" : "今日休息"}</span>
+              </span>
+              <Link className="topbar-chef-link" href="/chef">主厨工作台</Link>
+            </div>
+          ) : (
+            <>
+              <Link href="/">朋友点菜</Link>
+              <Link className="active" href="/chef">主厨入口</Link>
+            </>
+          )}
           {mode === "chef" && chefUser && <span className="chef-user">{chefUser}</span>}
           {mode === "chef" && showChefLogout && <form className="chef-logout" action="/api/auth/logout" method="post"><button type="submit">退出</button></form>}
         </nav>
@@ -2654,25 +2476,34 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
       {mode === "menu" ? (
         <>
-          <section className={`hero${brandedInvite ? ` invite-hero theme-${brandedInvite.theme}` : ""}`}>
+          <section className={`hero hero-editorial${brandedInvite ? ` invite-hero theme-${brandedInvite.theme}` : ""}`}>
             <div className="hero-copy">
-              <div className="hero-greeting"><span className={!kitchenOpen ? "closed" : ""}><i></i> {!kitchenOpen ? "厨房今天休息" : brandedInvite ? "你的专属饭局" : "厨房今日营业"}</span><small>{!kitchenOpen ? "今天先看看菜单，等主厨重新亮起绿灯" : brandedInvite ? brandedInvite.mealDate : "嗨，今天也要被好好招待 👋"}</small></div>
+              <div className="hero-editorial-eyebrow">
+                <span>ADE&apos;S PRIVATE KITCHEN</span>
+                <i aria-hidden="true" />
+                <strong>阿德私厨志</strong>
+              </div>
+              <div className="hero-greeting">
+                <span className={!kitchenOpen ? "closed" : ""}><i></i> {!kitchenOpen ? "厨房今天休息" : brandedInvite ? "你的专属饭局" : "厨房今日营业"}</span>
+                <small>{!kitchenOpen ? "今日歇灶 · 菜单照常翻阅" : brandedInvite ? brandedInvite.mealDate : "提前说一声，省得我临时去菜场狂奔"}</small>
+              </div>
               <h1>{brandedInvite ? brandedInvite.title : <>想吃什么，<br /><em>我给你做。</em></>}</h1>
-              <p>{brandedInvite?.message || "没有复杂规则，也不用跟我客气。挑几道你惦记的家常菜，剩下的交给主厨。"}</p>
-              <div className="hero-actions"><a href="#weekly-menu">{menuReadOnly ? "看看菜单" : "开始点菜"} <span>↓</span></a><p><strong>{menuReadOnly ? "只看不点" : "提前 1 天"}</strong><small>{menuReadOnly ? "等绿灯亮起再来约饭" : "让我从容去买菜"}</small></p></div>
+              <p>{brandedInvite?.message || "不看价目表，也不必替主厨省事。挑几道你惦记的菜，剩下的交给灶台。"}</p>
+              <div className="hero-actions">
+                <a href="#weekly-menu">{menuReadOnly ? "翻看菜单" : "开始点菜"} <span>↓</span></a>
+                <p><strong>{menuReadOnly ? "只看不点" : "一桌现做"}</strong><small>{menuReadOnly ? "等绿灯亮起再来约饭" : "只招待我喜欢的人"}</small></p>
+              </div>
             </div>
             <div className="hero-visual">
-              <div className="chef-portrait-frame">
-                <Image className="chef-portrait" src="/chef-magazine-v2.jpg" width={1600} height={1600} priority alt="阿德主厨在厨房为朋友准备菜品" />
-                <div className="magazine-masthead" style={{ borderBottom: 0, paddingBottom: 0 }}><small>ADE&apos;S PRIVATE KITCHEN</small><strong>阿德私厨志</strong></div>
-                <div className="hero-sticker">
-                  <span>{brandedInvite ? "JUST FOR YOU" : "TODAY'S NOTE"}</span>
-                  <small>{brandedInvite ? "只为你" : "今日份"}</small>
-                  <strong>{brandedInvite ? "留了位置" : "好好吃饭"}</strong>
+              <figure className="chef-portrait-frame">
+                <div className="chef-portrait-media">
+                  <Image className="chef-portrait" src="/chef-magazine-v2.jpg" width={1600} height={1600} priority alt="阿德主厨在厨房为朋友准备菜品" />
                 </div>
-                <div className="magazine-cover-slogan"><small>放心点</small><strong>不用替主厨<br />省事</strong><span>NO NEED TO HOLD BACK</span></div>
-                <div className="chef-portrait-caption"><span>TONIGHT&apos;S CHEF</span><strong>阿德 · 为你掌勺</strong></div>
-              </div>
+                <figcaption className="chef-portrait-caption">
+                  <span>{brandedInvite ? "PRIVATE TABLE" : "TONIGHT'S CHEF"}</span>
+                  <strong>阿德 · 为你掌勺</strong>
+                </figcaption>
+              </figure>
             </div>
           </section>
 
@@ -2681,8 +2512,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           <section className="menu-section" id="weekly-menu">
             {menuReadOnly && <div className="menu-readonly-notice" role="status"><span>歇</span><div><strong>今天先看菜单，不接新点单</strong><p>喜欢的菜可以先记在心里，等厨房重新亮起绿灯，再把这一顿约起来。</p></div></div>}
             <div className="section-heading">
-              <div><span className="eyebrow">{brandedInvite ? "YOUR PRIVATE DINNER MENU" : "THIS WEEK'S LITTLE MENU"}</span><h2 className={menuReadOnly ? "menu-title-lines" : undefined}>{menuReadOnly ? <><span>菜单照常翻，</span><span>厨房今天歇</span></> : brandedInvite ? "这桌菜，等你翻牌" : "挑几道喜欢的"}</h2><p>{menuReadOnly ? "可以慢慢看，但今天暂时不能加菜和提交。" : brandedInvite ? "阿德特意为这场饭局留出的菜单。" : "点菜不用客气，洗碗也不用你。"}</p></div>
-              <div className="menu-count-pill"><strong>{allDishes.length}</strong><span>道拿手菜<br />等你翻牌</span></div>
+              <div><span className="eyebrow">{brandedInvite ? "YOUR PRIVATE DINNER MENU" : "THIS SEASON'S TABLE"}</span><h2 className={menuReadOnly ? "menu-title-lines" : undefined}>{menuReadOnly ? <><span>菜单照常翻，</span><span>厨房今天歇</span></> : brandedInvite ? "这桌菜，等你翻牌" : "今晚想翻哪道牌"}</h2><p>{menuReadOnly ? "先慢慢逛着，等绿灯亮起随时开约。" : brandedInvite ? "阿德特意为这场饭局留出的菜单。" : "挑你最想吃的，洗碗这事归我。"}</p></div>
+              <div className="menu-count-pill"><strong>{allDishes.length}</strong><span>道拿手菜<br />随时待命</span></div>
             </div>
             {inviteLoading && <div className="invite-loading">正在把共享菜单端上来…</div>}
             {activeInvite?.mode === "shared" && sharedDinner && <section className="shared-dinner-bar" aria-label="多人共享饭局">
@@ -2694,7 +2525,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               <div className={`shared-name-field${sharedNameRequired ? " needs-name" : ""}`}>
                 {sharedNameRequired && <p className="shared-name-alert" role="alert">先写下你的称呼并点“确认称呼”，才能开始点菜。每位朋友请用自己的称呼。</p>}
                 <label htmlFor="shared-guest-name"><small>你的称呼 {sharedNameRequired ? "· 必填" : "· 可修改"}</small></label>
-                <div className="shared-name-actions"><input id="shared-guest-name" value={sharedGuestName} maxLength={30} placeholder="例如：小明" aria-required={sharedNameRequired} onChange={(event) => { sharedGuestNameDirtyRef.current = true; setSharedGuestName(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveSharedGuestName(); } }} disabled={sharedGuestSaving} /><button type="button" onClick={() => void saveSharedGuestName()} disabled={sharedGuestSaving || !sharedGuestName.trim() || sharedGuestName.trim() === "朋友"}>{sharedGuestSaving ? "保存中…" : "确认称呼"}</button></div>
+                <div className="shared-name-actions"><input ref={sharedNameInputRef} id="shared-guest-name" value={sharedGuestName} maxLength={30} placeholder="例如：小明" aria-required={sharedNameRequired} onChange={(event) => { sharedGuestNameDirtyRef.current = true; setSharedGuestName(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveSharedGuestName(); } }} disabled={sharedGuestSaving} /><button type="button" onClick={() => void saveSharedGuestName()} disabled={sharedGuestSaving || !sharedGuestName.trim() || sharedGuestName.trim() === "朋友"}>{sharedGuestSaving ? "保存中…" : "确认称呼"}</button></div>
               </div>
               <div className="shared-dinner-selections" aria-label="大家点的菜">
                 <header><div><small>这桌的点菜清单</small><h3>大家点了什么</h3></div><span>合计 {sharedDinner.aggregate.length} 道菜 · {sharedAggregatePortionCount} 份</span></header>
@@ -2712,29 +2543,62 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               {sharedDinner.orderToken && <a className="shared-dinner-progress" href={`/order/${sharedDinner.orderToken}`}>这桌已送进厨房 · 查看实时进度与主厨菜单 →</a>}
             </section>}
             {brandedInvite && brandedInvite.recommendedDishIds.length > 0 && <div className="recommended-combo"><span>主厨搭配</span><strong>如果不想纠结，就从这几道开始</strong><div>{brandedInvite.recommendedDishIds.map((id) => dishCatalog.find((dish) => dish.id === id)).filter(Boolean).map((dish) => <button type="button" key={dish!.id} disabled={menuSelectionDisabled} onClick={() => updateQuantity(dish!.id, 1)}>{dish!.name}<i>＋</i></button>)}</div></div>}
+            <div className="menu-search-bar" role="search" aria-label="搜菜与快捷筛选">
+              <label className="menu-search-input">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  type="search"
+                  value={menuSearchQuery}
+                  onChange={(event) => setMenuSearchQuery(event.target.value)}
+                  placeholder="搜菜名、风味或忌口标签…"
+                  aria-label="搜索菜品"
+                />
+                {menuSearchQuery && <button type="button" onClick={() => setMenuSearchQuery("")} aria-label="清空搜索">×</button>}
+              </label>
+              {availableDietaryTags.length > 0 && (
+                <div className="menu-dietary-chips" role="group" aria-label="忌口与特点快筛">
+                  {availableDietaryTags.map((tag) => (
+                    <button
+                      type="button"
+                      key={tag}
+                      className={menuDietaryFilter === tag ? "active" : ""}
+                      onClick={() => setMenuDietaryFilter((current) => current === tag ? "" : tag)}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {isMenuFiltering && (
+                <div className="menu-search-status">
+                  <span>找到 {searchedDishes.length} 道菜</span>
+                  <button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); }}>清空筛选</button>
+                </div>
+              )}
+            </div>
             <div className="category-tabs-shell">
-              <div className="category-tabs-heading"><div><span>MENU CATEGORIES</span><strong>想吃哪一类？</strong></div><small>{activeCategory === "全部" ? `全部 ${allDishes.length} 道` : `${activeCategory} · ${filteredDishes.length} 道`}</small></div>
+              <div className="category-tabs-heading"><div><span>MENU CATEGORIES</span><strong>想吃哪一类？</strong></div><small>{activeCategory === "全部" ? `全部 ${searchedDishes.length} 道` : `${activeCategory} · ${filteredDishes.length} 道`}</small></div>
               <div className="category-tabs" role="tablist" aria-label="菜品大类">
                 {["全部", ...menuCategories].map((category) => {
-                  const count = category === "全部" ? allDishes.length : allDishes.filter((dish) => dish.category === category).length;
+                  const count = category === "全部" ? searchedDishes.length : searchedDishes.filter((dish) => dish.category === category).length;
                   return <button type="button" role="tab" aria-selected={activeCategory === category} key={category} className={activeCategory === category ? "active" : ""} onClick={() => selectMenuCategory(category)}><span>{category === "全部" ? "◎" : managedCategoryEmoji[category] || categoryEmoji[category] || "•"}</span><b>{category}</b><small>{count}</small></button>;
                 })}
               </div>
             </div>
-            {recommendedDishes.length > 0 && <section className="desktop-ade-picks" aria-labelledby="desktop-ade-picks-title">
-              <header><div><span>ADE&apos;S PICKS · TODAY</span><h3 id="desktop-ade-picks-title">阿德推荐</h3><p>要是拿不定主意，就从这几道开始。都是阿德今天很想端上桌的味道。</p></div><small>{recommendedDishes.length} 道心选</small></header>
+            {viewportKind !== "mobile" && recommendedDishes.length > 0 && !isMenuFiltering && <section className="desktop-ade-picks" aria-labelledby="desktop-ade-picks-title">
+              <header><div><span>CHEF&apos;S SELECTION · TODAY</span><h3 id="desktop-ade-picks-title">阿德推荐</h3><p>拿不定主意时，不妨从这几道起筷。都是我最近很想端上桌的味道。</p></div><small>{recommendedDishes.length} 道心选 · 左右滑动</small></header>
               <div className="desktop-ade-picks-grid">
                 {recommendedDishes.map((dish) => {
                   const quantity = cart[dish.id] || 0;
                   return <article className={`${quantity ? "desktop-ade-pick-card selected" : "desktop-ade-pick-card"}${dish.soldOut ? " sold-out" : ""}`} key={`desktop-ade-pick-${dish.id}`}>
                     <div className={`desktop-ade-pick-photo tone-${dish.tone}`}>{dish.imageUrl ? <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}><img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} /><span className="dish-image-zoom" aria-hidden="true">⌕</span></button> : <span>{dish.emoji}</span>}<b>阿德推荐</b></div>
                     <div className="desktop-ade-pick-copy"><small>{dish.category}</small><h4>{dish.name}</h4><p>{dish.slogan || dish.description}</p>{renderSharedDishSelections(dish.id)}</div>
-                    <div className="desktop-ade-pick-action">{quantity > 0 ? <div aria-label={`${dish.name}已选 ${quantity} 份`}><button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button><strong>{quantity}</strong><button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button></div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)}>{dish.soldOut ? "今天已售罄" : menuReadOnly ? "今天只看看" : "就想吃这道"}<b>＋</b></button>}</div>
+                    <div className="desktop-ade-pick-action">{quantity > 0 ? <div aria-label={`${dish.name}已选 ${quantity} 份`}><button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button><strong>{quantity}</strong><button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button></div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)}>{dish.soldOut ? "今日售罄" : menuReadOnly ? "仅浏览" : <>就想吃这道<b>＋</b></>}</button>}</div>
                   </article>;
                 })}
               </div>
             </section>}
-            {recommendedDishes.length > 0 && <section className="mobile-ade-picks" aria-labelledby="mobile-ade-picks-title">
+            {viewportKind !== "desktop" && recommendedDishes.length > 0 && !isMenuFiltering && <section className="mobile-ade-picks" aria-labelledby="mobile-ade-picks-title">
               <header><div><span>ADE&apos;S PICKS</span><h3 id="mobile-ade-picks-title">阿德推荐</h3><p>这几道，是我今天特别想做给你吃的。</p></div><small>横滑看看 →</small></header>
               <div className="mobile-ade-picks-track">
                 {recommendedDishes.map((dish) => {
@@ -2746,11 +2610,12 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 })}
               </div>
             </section>}
-            <div className="mobile-menu-browser">
+            {viewportKind !== "desktop" && <div className="mobile-menu-browser">
               <nav className="mobile-category-rail" aria-label="手机端菜品大类">
                 {mobileMenuGroups.map((group) => <button type="button" key={group.name} className={activeMobileCategory === group.name ? "active" : ""} aria-current={activeMobileCategory === group.name ? "true" : undefined} onClick={() => selectMobileMenuCategory(group.name)}><span>{managedCategoryEmoji[group.name] || categoryEmoji[group.name] || "•"}</span><b>{group.name}</b><small>{group.dishes.length}</small></button>)}
               </nav>
               <div className="mobile-menu-groups">
+                {isMenuFiltering && mobileMenuGroups.length === 0 && <div className="menu-empty-filter"><p>没有找到符合条件的菜品</p><button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); }}>查看全部菜品</button></div>}
                 {mobileMenuGroups.map((group) => <section className="mobile-menu-group" key={group.name} ref={(node) => { mobileMenuSectionRefs.current[group.name] = node; }} data-menu-category={group.name}>
                   <header><div><span>MENU CATEGORY</span><h3>{group.name}</h3></div><small>{group.dishes.length} 道</small></header>
                   <div>{group.dishes.map((dish) => {
@@ -2763,9 +2628,10 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                   })}</div>
                 </section>)}
               </div>
-            </div>
-            <div className="dish-grid" ref={dishGridRef}>
+            </div>}
+            {viewportKind !== "mobile" && <div className="dish-grid" ref={dishGridRef}>
               {!allDishes.length && <p role="status">{menuLoadState === "loading" ? "正在加载菜单…" : menuLoadState === "error" ? "菜单暂时无法加载，请刷新重试。" : "主厨暂时没有上架菜品，稍后再来看看。"}</p>}
+              {allDishes.length > 0 && filteredDishes.length === 0 && <div className="menu-empty-filter"><p>没有找到符合条件的菜品</p><button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); setActiveCategory("全部"); }}>查看全部菜品</button></div>}
               {filteredDishes.map((dish, index) => {
                 const quantity = cart[dish.id] || 0;
                 return (
@@ -2779,19 +2645,19 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                       <div className="dish-title"><h3>{dish.name}</h3></div>
                       <div className="dish-quip">{dish.slogan || ["这道很适合一起分享", "今天吃点认真做的", "一口下去，很有家的感觉"][index % 3]}</div>
                       <p>{dish.description}</p>{renderSharedDishSelections(dish.id)}
-                      {dish.dietary && dish.dietary.length > 0 && <div className="dish-safety-tags">{dish.dietary.slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}</div>}
+                      {cleanGuestDietaryTags(dish.dietary).length > 0 && <div className="dish-safety-tags">{cleanGuestDietaryTags(dish.dietary).slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}</div>}
                       <div className={quantity ? "quantity-control has-quantity" : "quantity-control"}>
                         {quantity > 0 ? <div className="quantity-stepper" aria-label={`${dish.name}已选 ${quantity} 份`}>
                           <button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}><span className="control-mark minus" aria-hidden="true" /></button>
                           <strong><small>已选</small>{quantity} 份</strong>
                           <button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}><span className="control-mark plus" aria-hidden="true" /></button>
-                        </div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} className="add" onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>{dish.soldOut ? <span>下次再约</span> : menuReadOnly ? <span>今天只看看</span> : <><span>想吃这道</span><b className="plus-mark" aria-hidden="true" /></>}</button>}
+                        </div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} className="add" onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>{dish.soldOut ? <span>今日售罄</span> : menuReadOnly ? <span>今日仅浏览</span> : <><span>想吃这道</span><b className="plus-mark" aria-hidden="true" /></>}</button>}
                       </div>
                     </div>
                   </article>
                 );
               })}
-            </div>
+            </div>}
             {!inviteLoading && initialInviteToken && !activeInvite && <div className="invite-loading"><strong>这份邀请暂时不能点菜</strong><p>可能饭局已经结束，可以问问阿德下一顿什么时候开席。</p></div>}
           </section>
 
@@ -2803,16 +2669,37 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             </div>
           </section>
 
-          <section className="promise-strip">
-            <div className="promise-heading"><span>主厨保证书</span><h2>放心点，<br />我认真做。</h2><p>一顿好饭不一定隆重，<br />但一定要有诚意。</p></div>
-            <div className="promise-card"><span>01</span><div>🧺</div><strong>收到点单再买菜</strong><p>新鲜这件事，不打折。</p></div>
-            <div className="promise-card playful"><span>02</span><div>🍳</div><strong>每一道都现做</strong><p>锅气，是厨房的签名。</p></div>
-            <div className="promise-card"><span>03</span><div>🥂</div><strong>最重要的是开心</strong><p>吃饱以后，再慢慢聊天。</p></div>
+          <section className="promise-strip promise-editorial">
+            <div className="promise-heading"><span>主厨保证书</span><h2>放心点，<br />我认真做。</h2><p>一顿好饭不必隆重，<br />但每一道都要有诚意。</p></div>
+            <div className="promise-card">
+              <span>01</span>
+              <div className="promise-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 10h14l-1.5 9h-11z" /><path d="M8.5 10L10 5h4l1.5 5" /><path d="M9.5 14.5v1.5M14.5 14.5v1.5" /></svg>
+              </div>
+              <strong>见单采买</strong>
+              <p>收到你的菜单再去市场，新鲜这件事不打折。</p>
+            </div>
+            <div className="promise-card playful">
+              <span>02</span>
+              <div className="promise-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 13h14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" /><path d="M18 13l3-1.5" /><path d="M9 9c0-1.2.8-1.8.8-3M13 9c0-1.2.8-1.8.8-3" /></svg>
+              </div>
+              <strong>现烹现出</strong>
+              <p>不做预制，每一道都带着刚出锅的烟火气。</p>
+            </div>
+            <div className="promise-card">
+              <span>03</span>
+              <div className="promise-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4h8l-1 6a3 3 0 0 1-6 0z" /><path d="M12 13v6M9 19h6" /></svg>
+              </div>
+              <strong>尽兴就好</strong>
+              <p>吃饱喝足再慢慢聊天，剩下的碗筷留给我。</p>
+            </div>
           </section>
 
-          {!isSharedInvite && kitchenOpen && Object.keys(cart).length > 0 && (
+          {kitchenOpen && (isSharedInvite ? (sharedAggregatePortionCount > 0 || Object.keys(cart).length > 0) : Object.keys(cart).length > 0) && (
             <button className="floating-cart" onClick={() => setCartOpen(true)}>
-              <span className="cart-icon">{cartCount}</span><span><small>{activeInvite?.mode === "shared" ? "这桌正在一起选" : "这顿有着落了"}</small><strong>{activeInvite?.mode === "shared" ? `${sharedAggregateItems.length} 道菜 · 共 ${sharedAggregateItems.reduce((sum, item) => sum + item.quantity, 0)} 份` : `${cartItems.length} 道菜 · 共 ${cartCount} 份`}</strong></span><b>去确认菜单 <i>→</i></b>
+              <span className="cart-icon">{isSharedInvite ? sharedAggregatePortionCount : cartCount}</span><span><small>{activeInvite?.mode === "shared" ? "这桌正在一起选" : "这顿有着落了"}</small><strong>{activeInvite?.mode === "shared" ? `${sharedAggregateItems.length} 道菜 · 共 ${sharedAggregatePortionCount} 份` : `${cartItems.length} 道菜 · 共 ${cartCount} 份`}</strong></span><b>{isSharedInvite ? "查看全桌已选" : "去确认菜单"} <i>→</i></b>
             </button>
           )}
         </>
@@ -2830,6 +2717,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           </div>
           <div className="chef-secondary-nav" role="tablist" aria-label="主厨其他工具">
             <span>其他工具</span>
+            <button className={chefView === "banquet" ? "active" : ""} onClick={() => setChefView("banquet")}>宴席编排 <b>18</b></button>
             <button className={chefView === "menuManager" ? "active" : ""} onClick={() => setChefView("menuManager")}>菜单与菜谱 <b>{dishCatalog.filter((dish) => dish.active !== false).length}</b></button>
             <button className={chefView === "invitations" ? "active" : ""} onClick={() => setChefView("invitations")}>共享饭局 <b>{invites.filter((invite) => invite.active).length}</b></button>
             <button className={chefView === "journals" ? "active" : ""} onClick={() => setChefView("journals")}>餐桌日记 <b>{journals.length}</b></button>
@@ -2868,8 +2756,19 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               </section>
               <section className="accepting-orders panel">
                 <div className="panel-title"><div><span>NEW DINNER REQUESTS</span><h2>接单信息汇总</h2></div><small>{acceptingOrders.length} 份等待处理</small></div>
-                {loadingOrders && orders.length === 0 ? <div className="empty">正在同步朋友们的点单…</div> : acceptingOrders.length === 0 ? <div className="empty compact"><span>✓</span><strong>目前没有待确认订单</strong><p>新的点单会自动出现在这里；也可以先在下方设计一张备用宴席菜单。</p></div> : <div className="accepting-order-grid">{acceptingOrders.map((order) => <article className="accepting-order-card" key={order.id}><header><div><small>{order.mealDate}</small><h3>{order.customerName} 的饭局</h3><p>{order.guestCount} 人 · 订单 #{order.id.slice(-6).toUpperCase()}</p></div><em>待确认</em></header>{order.note && <blockquote><b>口味 / 忌口</b>{order.note}</blockquote>}<div className="accepting-menu-summary">{parseItems(order).map((item) => <span key={item.dishId}>{parseDishSnapshot(order).find((dish) => dish.dishId === item.dishId)?.name || dishCatalog.find((dish) => dish.id === item.dishId)?.name || "历史菜品"}<b>× {item.quantity}</b></span>)}</div><footer><button className="quiet" onClick={() => composeFromOrder(order.id)}>先编排宴席菜单</button><button onClick={() => updateOrderStatus(order.id, "confirmed")}>确认接单 →</button></footer></article>)}</div>}
+                {loadingOrders && orders.length === 0 ? <div className="empty">正在同步朋友们的点单…</div> : acceptingOrders.length === 0 ? <div className="empty compact"><span>✓</span><strong>目前没有待确认订单</strong><p>新的点单会自动出现在这里；也可以先在下方设计一张备用宴席菜单。</p></div> : <div className="accepting-order-grid">{acceptingOrders.map((order) => <article className="accepting-order-card" key={order.id}><header><div><small>{order.mealDate}</small><h3>{order.customerName} 的饭局</h3><p>{order.guestCount} 人 · 订单 #{order.id.slice(-6).toUpperCase()}</p></div><em>待确认</em></header>{order.note && <blockquote><b>口味 / 忌口</b>{order.note}</blockquote>}<div className="accepting-menu-summary">{parseItems(order).map((item) => <span key={item.dishId}>{parseDishSnapshot(order).find((dish) => dish.dishId === item.dishId)?.name || dishCatalog.find((dish) => dish.id === item.dishId)?.name || "历史菜品"}<b>× {item.quantity}</b></span>)}</div><footer><button type="button" className="quiet" onClick={() => updateOrderStatus(order.id, "cancelled")}>取消饭局</button><button className="quiet" onClick={() => composeFromOrder(order.id)}>先编排宴席菜单</button><button onClick={() => updateOrderStatus(order.id, "confirmed")}>确认接单 →</button></footer></article>)}</div>}
               </section>
+              <section className="accepting-banquet-shortcut panel">
+                <div>
+                  <span>BANQUET COMPOSER · 18 套主题</span>
+                  <h3>把点单编成正式宴席菜单</h3>
+                  <p>独立工作区支持 18 套家宴模板、自由换字体、一键推送到朋友进度页或导出高清 PNG / JPG / PDF。</p>
+                </div>
+                <button type="button" className="primary-button" onClick={() => setChefView("banquet")}>打开宴席编排器 <span>→</span></button>
+              </section>
+            </section>
+          ) : chefView === "banquet" ? (
+            <section className="banquet-workspace" aria-label="宴席菜单编排">
               {renderBanquetComposer()}
             </section>
           ) : chefView === "cooking" ? (
@@ -2930,7 +2829,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 </div>
 
                 <aside className="shopping-panel panel">
-                  <div className="panel-title"><div><span>自动汇总</span><h2>采购清单</h2></div><div className="shopping-head-actions"><button className="shopping-reset" onClick={() => setPantryOpen((value) => !value)}>家中库存</button><button className="shopping-reset" onClick={shareShoppingList}>复制 / 分享</button><button className="shopping-reset" onClick={resetShoppingChecks}>重新开始</button></div></div>
+                  <div className="panel-title"><div><span>自动汇总</span><h2>采购清单</h2></div><div className="shopping-head-actions"><button className="shopping-reset" onClick={() => { const next = !pantryOpen; setPantryOpen(next); if (next) window.requestAnimationFrame(() => pantryBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })); }}>家中库存</button><button className="shopping-reset" onClick={shareShoppingList}>复制 / 分享</button><button className="shopping-reset" onClick={resetShoppingChecks}>重新开始</button></div></div>
                   <label className="shopping-scope">查看范围<select value={shoppingScope} onChange={(event) => setShoppingScope(event.target.value)}><option value="all">全部进行中饭局</option>{Array.from(new Set(activeOrders.map((order) => order.mealDate))).sort().map((date) => <option key={date} value={`date:${date}`}>{date} 全部饭局</option>)}{activeOrders.map((order) => <option key={order.id} value={`order:${order.id}`}>{order.mealDate} · {order.customerName}</option>)}</select></label>
                   {shoppingList.length === 0 ? <div className="empty compact"><span>🧺</span><p>有新订单后，会自动拆解并合并食材用量。</p></div> : (
                     <div className="shopping-list">
@@ -2944,7 +2843,37 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                     </div>
                   )}
                   <div className="shopping-tip">每道菜按菜谱原始分量列出，并自动抵扣家中库存；仍显示在清单中的项目，就是需要补买的数量。</div>
-                  {pantryOpen && <div className="pantry-box"><div className="pantry-heading"><div><strong>家中库存</strong><small>kg / g、L / ml 会自动换算；可修改盘点数并登记实际消耗</small></div><span>{pantryItems.length} 项</span></div><form onSubmit={submitPantryItem}><input name="name" required placeholder="食材名称" /><input name="amount" required type="number" min="0.1" step="0.1" placeholder="数量" /><input name="unit" required placeholder="单位，如 kg / g" /><select name="type" defaultValue="其他"><option>生鲜</option><option>蔬菜</option><option>调料</option><option>其他</option></select><button>加入库存</button></form>{pantryItems.length > 0 && <div className="pantry-list">{pantryItems.map((item) => <div key={item.id}><span><strong>{item.name}</strong><small>{item.type}</small></span><b>{formatAmount(item.amount, item.unit)}</b><span className="pantry-actions"><button type="button" onClick={() => void changePantryAmount(item, "set")}>盘点修改</button><button type="button" onClick={() => void changePantryAmount(item, "consume")}>登记消耗</button><button type="button" onClick={() => void deletePantryItem(item)} aria-label={`删除库存${item.name}`}>×</button></span></div>)}</div>}</div>}
+                  {pantryOpen && <div ref={pantryBoxRef} className="pantry-box"><div className="pantry-heading"><div><strong>家中库存</strong><small>kg / g、L / ml 会自动换算；可直接在行内盘点或登记消耗</small></div><span>{pantryItems.length} 项</span></div><form onSubmit={submitPantryItem}><input name="name" required placeholder="食材名称" /><input name="amount" required type="number" min="0.1" step="0.1" placeholder="数量" /><input name="unit" required placeholder="单位，如 kg / g" /><select name="type" defaultValue="其他"><option>生鲜</option><option>蔬菜</option><option>调料</option><option>其他</option></select><button>加入库存</button></form>{pantryItems.length > 0 && <div className="pantry-list">{pantryItems.map((item) => {
+                    const editingThis = pantryEditDraft?.id === item.id;
+                    return <div className={`pantry-item-row${editingThis ? " is-editing" : ""}`} key={item.id}>
+                      <div className="pantry-item-main">
+                        <span><strong>{item.name}</strong><small>{item.type}</small></span>
+                        <b>{formatAmount(item.amount, item.unit)}</b>
+                        <span className="pantry-actions">
+                          <button type="button" onClick={() => openPantryEdit(item, "set")}>盘点修改</button>
+                          <button type="button" onClick={() => openPantryEdit(item, "consume")}>登记消耗</button>
+                          <button type="button" onClick={() => void deletePantryItem(item)} aria-label={`删除库存${item.name}`}>×</button>
+                        </span>
+                      </div>
+                      {editingThis && pantryEditDraft && (
+                        <form className="pantry-inline-editor" onSubmit={(event) => { event.preventDefault(); void submitPantryEdit(item); }}>
+                          <span>{pantryEditDraft.action === "consume" ? `实际消耗（${item.unit}）` : `盘点新库存（${item.unit}）`}</span>
+                          <input
+                            type="number"
+                            min={pantryEditDraft.action === "consume" ? "0.1" : "0"}
+                            step="0.1"
+                            autoFocus
+                            required
+                            value={pantryEditDraft.amount}
+                            onChange={(event) => setPantryEditDraft((current) => current ? { ...current, amount: event.target.value } : current)}
+                            placeholder={pantryEditDraft.action === "consume" ? "输入消耗量" : String(item.amount)}
+                          />
+                          <button type="submit" disabled={pantrySaving}>{pantrySaving ? "保存中…" : "确认"}</button>
+                          <button type="button" className="quiet" disabled={pantrySaving} onClick={() => setPantryEditDraft(null)}>取消</button>
+                        </form>
+                      )}
+                    </div>;
+                  })}</div>}</div>}
                 </aside>
               </div>
             </>
@@ -3121,24 +3050,34 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           ) : chefView === "serving" ? (
             <section className="serving-workspace" aria-labelledby="serving-title">
               <section className="serving-hero panel"><div><span>STEP 04 · READY TO SERVE</span><h2 id="serving-title">通知开饭，再由你确认归档</h2><p>开饭提醒发出后，饭局仍会留在这里；等今晚真正结束，再确认归档并让朋友下次重新点菜。</p></div><div><strong>{servingOrders.length}</strong><small>场待处理</small></div></section>
+              {kitchenHistoryStats.totalDinners > 0 && (
+                <section className="kitchen-history-stats panel" aria-label="私厨历史统计">
+                  <div className="kitchen-history-numbers">
+                    <div><span>PRIVATE KITCHEN LOG</span><h3>私厨小账本</h3><p>已归档的每一顿饭，都会默默记在这里。</p></div>
+                    <div className="kitchen-history-metrics">
+                      <span><strong>{kitchenHistoryStats.totalDinners}</strong><small>场家宴</small></span>
+                      <span><strong>{kitchenHistoryStats.totalGuests}</strong><small>位朋友来吃饭</small></span>
+                    </div>
+                  </div>
+                  {kitchenHistoryStats.topDishes.length > 0 && (
+                    <div className="kitchen-history-top">
+                      <span>最受欢迎的菜</span>
+                      <div>{kitchenHistoryStats.topDishes.map((dish, idx) => <em key={dish.name}><i>{idx + 1}</i>{dish.name}<b>×{dish.count}</b></em>)}</div>
+                    </div>
+                  )}
+                </section>
+              )}
               <div className="serving-grid">
                 <section className="panel"><div className="panel-title"><div><span>READY & ARCHIVE</span><h2>等待通知与确认归档</h2></div><small>{servingReadyOrders.length} 待通知 · {pendingArchiveOrders.length} 待归档</small></div>{servingOrders.length === 0 ? <div className="empty"><span>🔔</span><strong>暂时没有待处理的饭局</strong><p>制作页点击“开始制作”后，订单会出现在这里。</p></div> : <div className="order-list serving-list">{servingOrders.map((order) => renderOrderCard(order))}</div>}</section>
                 <section className="panel"><div className="panel-title"><div><span>RECENTLY ARCHIVED</span><h2>最近归档</h2></div><small>{recentDoneOrders.length} 场</small></div>{recentDoneOrders.length === 0 ? <div className="empty compact"><span>🍽️</span><p>确认归档后的饭局会出现在这里。</p></div> : <div className="order-list archived-list">{recentDoneOrders.map((order) => renderOrderCard(order, true))}</div>}{archivedOrders.length > recentDoneOrders.length && <section className="order-archive"><button type="button" className="order-archive-toggle" onClick={() => setArchiveOpen((value) => !value)} aria-expanded={archiveOpen}><span><b>全部订单归档</b><small>包含已完成和已取消的历史饭局</small></span><strong>{archivedOrders.length} 份 {archiveOpen ? "收起 ↑" : "查看 ↓"}</strong></button>{archiveOpen && <div className="order-list archived-list">{archivedOrders.map((order) => renderOrderCard(order, true))}</div>}</section>}</section>
               </div>
             </section>
           ) : chefView === "dataTransfer" ? (
-            <section className="data-transfer-workspace" aria-labelledby="data-transfer-title">
-              <section className="data-transfer-hero panel">
-                <div><span>BACKUP & MIGRATION</span><h2 id="data-transfer-title">把整间小厨房带走</h2><p>导出或导入菜谱、分类、饭局、邀请、库存、餐桌日记和全部照片。导入失败会自动回滚，当前云端会话密钥不会被覆盖。</p></div>
-                <div className="data-transfer-mark" aria-hidden="true">↔</div>
-              </section>
-              <div className="data-transfer-grid">
-                <article className="data-transfer-card panel"><span className="data-transfer-icon">↓</span><div><span>EXPORT ALL DATA</span><h3>导出全部数据</h3><p>生成一个 ZIP 压缩包，包含 SQLite 业务数据与 uploads 下的所有原图、缩略图和元数据。适合下载到电脑或另一台服务器。</p></div><button type="button" className="primary-button" onClick={() => void exportAllData()}>导出 ZIP <span>→</span></button></article>
-                <article className="data-transfer-card panel"><span className="data-transfer-icon">↑</span><div><span>IMPORT BACKUP</span><h3>导入备份</h3><p>选择之前导出的 ZIP，整体替换当前业务数据和照片。导入前会自动备份当前 SQLite，SESSION_SECRET 等运行时密钥始终保留。</p></div><label className={`primary-button data-import-picker${dataImporting ? " is-loading" : ""}`}><input type="file" accept=".zip,application/zip" disabled={dataImporting} onChange={importAllData} />{dataImporting ? "正在导入…" : "选择 ZIP 导入"}<span>→</span></label></article>
-              </div>
-              <BackupStatusPanel />
-              <section className="data-transfer-notes panel"><strong>迁移前请确认</strong><ul><li>导入会替换当前菜谱、订单、邀请、采购和照片；请只选择可信的阿德小厨房导出包。</li><li>导入期间不要关闭页面或重启容器；完成后建议重新打开主厨工作台确认数据。</li><li>导出的压缩包可直接保存到电脑、云服务器或 NAS，不包含密码、会话密钥和 API Key。</li></ul></section>
-            </section>
+            <DataTransferPanel
+              importing={dataImporting}
+              onExport={() => void exportAllData()}
+              onImport={importAllData}
+            />
           ) : chefView === "invitations" ? (
             <section className="invitation-workspace">
               {createdInvite && <section className="invite-created-success panel" role="status">
@@ -3186,15 +3125,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         </section>
       )}
 
-      {imageLightboxDish?.imageUrl && (
-        <div className="dish-lightbox" onMouseDown={(event) => event.target === event.currentTarget && setImageLightboxDish(null)}>
-          <section className="dish-lightbox-card" role="dialog" aria-modal="true" aria-labelledby="dish-lightbox-title">
-            <button type="button" className="dish-lightbox-close" autoFocus onClick={() => setImageLightboxDish(null)} aria-label="关闭菜品大图">×</button>
-            <div className="dish-lightbox-image" style={{ aspectRatio: imageLightboxAspect, width: `min(calc((100dvh - 160px) * ${imageLightboxAspect}), calc(100vw - 48px), 1080px)` }}><img src={imageLightboxDish.imageUrl} style={dishImageStyle(imageLightboxDish.imagePosition)} alt={`${imageLightboxDish.name}大图`} /></div>
-            <div className="dish-lightbox-copy"><span>{imageLightboxDish.category}</span><h2 id="dish-lightbox-title">{imageLightboxDish.name}</h2><p>{imageLightboxDish.slogan || imageLightboxDish.description}</p></div>
-          </section>
-        </div>
-      )}
+      <DishLightbox dish={imageLightboxDish} aspect={imageLightboxAspect} onClose={closeDishLightbox} />
 
       {cartOpen && (
         <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && setCartOpen(false)}>
@@ -3212,7 +3143,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
       {checkoutOpen && (
         <div className="overlay checkout-overlay">
-          <form className="checkout-card" onSubmit={submitOrder}>
+          <form className="checkout-card" role="dialog" aria-modal="true" aria-label={isSharedInvite ? "提交全桌菜单" : "确认点菜信息"} onSubmit={submitOrder}>
             <button type="button" className="close" onClick={() => setCheckoutOpen(false)} aria-label="关闭">×</button>
             <span className="eyebrow">ALMOST DINNER TIME</span><h2>{isSharedInvite ? "把大家的选择送进厨房" : "最后，把饭局约起来"}</h2><p>{isSharedInvite ? "将所有朋友已选的菜汇总提交，提交后大家都会进入这桌的实时进度。" : "告诉我谁来、哪天来。你负责期待，我负责好吃。"}</p>
             <label><span>你的称呼</span><input name="customerName" required maxLength={30} placeholder="例如：小林" value={isSharedInvite ? currentSharedGuest?.displayName || "" : checkoutDraft.customerName} readOnly={isSharedInvite} onChange={(event) => updateCheckoutField("customerName", event.target.value)} /></label>
@@ -3223,72 +3154,36 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         </div>
       )}
 
-      {orderSuccessOpen && orderProgressUrl && (
-        <div className="overlay checkout-overlay">
-          <section className="checkout-card order-success-dialog" role="dialog" aria-modal="true" aria-label="点菜成功">
-            <button type="button" className="close" onClick={() => setOrderSuccessOpen(false)} aria-label="关闭">×</button>
-            <div className="order-success-visual">
-              <Image src="/chef-serving-wide.jpg" width={2200} height={1236} alt="阿德主厨端上为朋友认真准备的菜" />
-              <span>THANK YOU FOR COMING</span>
-            </div>
-            <div className="order-success-mark" aria-hidden="true">✓</div>
-            <span className="eyebrow">ORDER RECEIVED · 谢谢你来吃饭</span>
-            <h2>谢谢你把这一顿，交给阿德。</h2>
-            <p>你的点单已经稳稳送进厨房。从确认、买菜到开火，每一步都会在进度卡里告诉你。带着好胃口来，剩下的交给我。</p>
-            <a className="primary-button" href={orderProgressUrl}>查看实时厨房进度 <span>→</span></a>
-            <button type="button" className="order-success-secondary" onClick={() => setOrderSuccessOpen(false)}>继续看看菜单</button>
-          </section>
-        </div>
-      )}
+      <OrderSuccessDialog open={orderSuccessOpen} progressUrl={orderProgressUrl} onClose={() => setOrderSuccessOpen(false)} />
 
-      {orderPendingDelete && (
-        <div className="overlay checkout-overlay" onMouseDown={(event) => event.target === event.currentTarget && !orderDeleting && setOrderPendingDelete(null)}>
-          <section className="checkout-card delete-order-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-order-title">
-            <button type="button" className="close" disabled={orderDeleting} onClick={() => setOrderPendingDelete(null)} aria-label="关闭删除确认">×</button>
-            <div className="delete-order-mark" aria-hidden="true">!</div>
-            <span className="eyebrow">DELETE DINNER</span>
-            <h2 id="delete-order-title">确定永久删除这场饭局？</h2>
-            <p>“{orderPendingDelete.customerName}” · {orderPendingDelete.mealDate} · {statusLabel[orderPendingDelete.status]}</p>
-            <div className="delete-order-warning">删除后，朋友原来的进度链接也会失效，饭局记录无法恢复。</div>
-            <div className="delete-order-confirm-actions">
-              <button type="button" className="order-delete-cancel" disabled={orderDeleting} onClick={() => setOrderPendingDelete(null)}>先保留</button>
-              <button type="button" className="order-delete-confirm" disabled={orderDeleting} onClick={() => void deleteArchivedOrder(orderPendingDelete)}>{orderDeleting ? "正在删除…" : "永久删除"}</button>
-            </div>
-          </section>
-        </div>
-      )}
+      <DeleteOrderDialog
+        order={orderPendingDelete}
+        deleting={orderDeleting}
+        onClose={() => setOrderPendingDelete(null)}
+        onConfirm={(order) => void deleteArchivedOrder(order)}
+      />
 
-      {statusUpdateDraft && statusUpdateOrder && (
-        <div className="overlay checkout-overlay chef-status-overlay" onMouseDown={(event) => event.target === event.currentTarget && !statusUpdating && setStatusUpdateDraft(null)}>
-          <form className="checkout-card chef-status-dialog" onSubmit={(event) => { event.preventDefault(); void submitOrderStatusUpdate(); }}>
-            <button type="button" className="close" disabled={statusUpdating} onClick={() => setStatusUpdateDraft(null)} aria-label="关闭状态推送">×</button>
-            <div className={`chef-status-mark chef-status-mark-${statusUpdateDraft.status}`} aria-hidden="true">{statusUpdateDraft.status === "done" ? "🔔" : statusUpdateDraft.status === "cancelled" ? "⏸" : "→"}</div>
-            <span className="eyebrow">KITCHEN UPDATE · 推送给朋友</span>
-            <h2>{statusUpdateActionLabel[statusUpdateDraft.status]}</h2>
-            <p className="chef-status-recipient">{statusUpdateOrder.customerName} 的饭局 · {statusUpdateOrder.mealDate}</p>
-            <div className="chef-status-transition"><span>{statusLabel[statusUpdateOrder.status]}</span><b aria-hidden="true">→</b><strong>{statusLabel[statusUpdateDraft.status]}</strong></div>
-            {statusUpdateDraft.status === "done" && <div className="chef-status-warning"><b>这会向朋友端发送强提醒</b><span>对方当前打开的进度页会立即弹出“开饭啦”提醒；饭局仍会保留，稍后再由你确认归档。</span></div>}
-            <label className="chef-status-message"><div className="chef-status-message-head"><span>朋友端显示的提醒内容</span><button type="button" disabled={statusUpdating} onClick={() => setStatusUpdateDraft((current) => current ? { ...current, note: statusUpdateNotes[current.status] || "" } : current)}>恢复预设</button></div><textarea value={statusUpdateDraft.note} maxLength={180} onChange={(event) => setStatusUpdateDraft((current) => current ? { ...current, note: event.target.value } : current)} placeholder="写一句让朋友安心的话" /></label>
-            <div className="chef-status-actions"><button type="button" className="quiet" disabled={statusUpdating} onClick={() => setStatusUpdateDraft(null)}>先不推送</button><button type="submit" disabled={statusUpdating}>{statusUpdating ? "正在发送…" : `${statusUpdateActionLabel[statusUpdateDraft.status]}并推送`}</button></div>
-          </form>
-        </div>
-      )}
+      <StatusUpdateDialog
+        draft={statusUpdateDraft}
+        order={statusUpdateOrder}
+        updating={statusUpdating}
+        onChangeNote={(note) => setStatusUpdateDraft((current) => current ? { ...current, note } : current)}
+        onClose={() => setStatusUpdateDraft(null)}
+        onSubmit={() => void submitOrderStatusUpdate()}
+      />
 
-      {qrInvite && (
-        <div className="overlay checkout-overlay invite-qr-overlay" onMouseDown={(event) => event.target === event.currentTarget && !qrSharing && setQrInvite(null)}>
-          <section className="checkout-card invite-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-qr-title">
-            <button type="button" className="close" disabled={qrSharing} onClick={() => setQrInvite(null)} aria-label="关闭二维码">×</button>
-            <span className="eyebrow">SCAN TO JOIN · 分享饭局</span>
-            <h2 id="invite-qr-title">{qrInvite.title}</h2>
-            <p>朋友扫码即可进入同一张点菜单。二维码只在当前浏览器生成，不会上传到服务器。</p>
-            <div className="invite-qr-frame">{qrGenerating ? <span className="invite-qr-loading">正在生成二维码…</span> : qrDataUrl ? <img src={qrDataUrl} alt={`${qrInvite.title}邀请二维码`} /> : <span className="invite-qr-loading">二维码暂时不可用</span>}</div>
-            <div className="invite-qr-actions"><button type="button" className="primary-button" disabled={!qrDataUrl || qrGenerating} onClick={downloadInviteQr}>保存二维码图片 <span>↓</span></button><button type="button" className="invite-qr-share" disabled={!qrDataUrl || qrGenerating || qrSharing} onClick={() => void shareInviteQr()}>{qrSharing ? "正在打开分享…" : "分享二维码"}</button></div>
-          </section>
-        </div>
-      )}
+      <InviteQrDialog
+        invite={qrInvite}
+        dataUrl={qrDataUrl}
+        generating={qrGenerating}
+        sharing={qrSharing}
+        onClose={() => setQrInvite(null)}
+        onDownload={downloadInviteQr}
+        onShare={() => void shareInviteQr()}
+      />
 
       {notice && <div className="toast" role="status">{notice}</div>}
-      <footer><span>阿德小厨房 · 私房菜单</span><p>愿每顿饭都有热气，也有惦记。</p><a className="icp-record-link" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2026071377号-1</a></footer>
+      <footer><span>阿德小厨房 · 私房菜单</span><p>愿每顿饭都有热气，也有惦记。</p><div className="footer-links"><a className="icp-record-link" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2026071377号-1</a>{mode === "menu" && <Link className="footer-chef-link" href="/chef">主厨工作台</Link>}</div></footer>
     </main>
   );
 }

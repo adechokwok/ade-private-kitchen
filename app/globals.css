@@ -1654,3 +1654,1450 @@ footer span { letter-spacing: .12em; } footer p { opacity: .48; font: 11px syste
 
 .shared-submit-unlocked { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; margin-top: 14px; border: 0; border-radius: 12px; background: var(--red); color: #fff; padding: 14px 18px; font: 700 13px system-ui,sans-serif; cursor: pointer; }
 .shared-submit-unlocked:disabled { opacity: .55; cursor: not-allowed; }
+
+
+/* ===== Visual & UX Upgrade: Friend Menu, Search, Chef Workbench & 18 Banquet Templates ===== */
+
+/* 1. Friend Menu Search & Dietary Quick Filter */
+.menu-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(158, 62, 50, 0.14);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fffdf9, #faf4ec);
+  box-shadow: 0 6px 20px rgba(72, 49, 35, 0.05);
+}
+.menu-search-input {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 40px;
+  border: 1px solid rgba(120, 92, 72, 0.18);
+  border-radius: 12px;
+  background: #fff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.menu-search-input:focus-within {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(158, 62, 50, 0.12);
+}
+.menu-search-input > span {
+  color: #9b8878;
+  font-size: 14px;
+  line-height: 1;
+}
+.menu-search-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 13px system-ui, sans-serif;
+  outline: none;
+}
+.menu-search-input button {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #efe6db;
+  color: #6b5a4d;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.menu-dietary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.menu-dietary-chips button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(145, 92, 68, 0.18);
+  border-radius: 999px;
+  background: #fff8f0;
+  color: #6d5243;
+  font: 600 11px system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.18s;
+}
+.menu-dietary-chips button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(158, 62, 50, 0.35);
+}
+.menu-dietary-chips button.active {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(158, 62, 50, 0.22);
+}
+.menu-search-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font: 600 11px system-ui, sans-serif;
+  color: #826a5a;
+}
+.menu-search-status button,
+.menu-empty-filter button {
+  border: 1px solid rgba(158, 62, 50, 0.28);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--red);
+  padding: 5px 12px;
+  font: 700 11px system-ui, sans-serif;
+  cursor: pointer;
+}
+.menu-empty-filter {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  border: 1px dashed rgba(158, 62, 50, 0.22);
+  border-radius: 18px;
+  background: #fffaf3;
+  color: #7c6758;
+  text-align: center;
+}
+.menu-empty-filter p { margin: 0; font-size: 13px; }
+
+/* 2. Friend Menu Card & Mobile Row Visual Polish */
+.friend-menu .dish-card {
+  border-radius: 22px;
+  border: 1px solid rgba(92, 62, 42, 0.11);
+  background: linear-gradient(180deg, #fffefb 0%, #fcf7f0 100%);
+  box-shadow: 0 10px 28px rgba(56, 37, 24, 0.06), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  transition: transform 0.24s ease, box-shadow 0.24s ease, border-color 0.24s ease;
+}
+.friend-menu .dish-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(158, 62, 50, 0.24);
+  box-shadow: 0 20px 44px rgba(64, 40, 24, 0.12);
+}
+.friend-menu .dish-card.selected {
+  border-color: rgba(158, 62, 50, 0.48);
+  box-shadow: 0 16px 38px rgba(158, 62, 50, 0.14), 0 0 0 2px rgba(158, 62, 50, 0.12);
+}
+.friend-menu .dish-art {
+  border-radius: 16px 16px 0 0;
+}
+.friend-menu .dish-art .dish-photo {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.friend-menu .dish-card:hover .dish-art .dish-photo {
+  filter: contrast(1.03) saturate(1.04);
+}
+.friend-menu .dish-quip {
+  position: relative;
+  padding: 6px 10px;
+  border-left: 2px solid rgba(158, 62, 50, 0.42);
+  border-radius: 0 8px 8px 0;
+  background: rgba(158, 62, 50, 0.045);
+  color: #7d3a2c;
+}
+.friend-menu .mobile-dish-row {
+  border-radius: 16px;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.friend-menu .mobile-dish-row.selected {
+  background: linear-gradient(135deg, #fff8f3, #fffdf9);
+  box-shadow: 0 6px 18px rgba(158, 62, 50, 0.1);
+}
+.footer-links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.footer-chef-link {
+  color: rgba(120, 96, 80, 0.72);
+  font: 500 11px system-ui, sans-serif;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(120, 96, 80, 0.35);
+  padding-bottom: 1px;
+  transition: color 0.18s, border-color 0.18s;
+}
+.footer-chef-link:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+/* 3. Guest Order Status Page: Save Menu Image Action */
+.guest-menu-actions {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.guest-menu-save-button {
+  min-height: 42px;
+  padding: 0 20px;
+  border: 1px solid rgba(158, 62, 50, 0.28);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffaf4, #f6eadc);
+  color: #7a2f25;
+  font: 700 13px system-ui, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(84, 52, 34, 0.08);
+  transition: transform 0.18s, box-shadow 0.18s, background 0.18s;
+}
+.guest-menu-save-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(158, 62, 50, 0.14);
+}
+.guest-menu-save-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.guest-menu-save-notice {
+  color: #7a5c49;
+  font: 11px/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+
+/* 4. Chef Workbench: Banquet Shortcut, Inline Pantry Editor & History Stats */
+.accepting-banquet-shortcut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 24px;
+  padding: 22px 24px;
+  background: radial-gradient(circle at 92% 10%, rgba(232, 174, 105, 0.18), transparent 42%), linear-gradient(135deg, #fffdf9, #f7efe4);
+}
+.accepting-banquet-shortcut > div { flex: 1 1 280px; min-width: 0; }
+.accepting-banquet-shortcut span {
+  display: block;
+  color: #a65c3a;
+  font: 800 10px system-ui, sans-serif;
+  letter-spacing: 0.14em;
+}
+.accepting-banquet-shortcut h3 {
+  margin: 6px 0 6px;
+  font-size: 21px;
+  color: var(--ink);
+}
+.accepting-banquet-shortcut p {
+  margin: 0;
+  color: #725f52;
+  font: 12px/1.65 system-ui, sans-serif;
+}
+.accepting-banquet-shortcut .primary-button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding-inline: 22px;
+}
+
+.banquet-workspace { margin-top: 16px; }
+
+.pantry-item-row {
+  display: grid;
+  gap: 8px;
+}
+.pantry-item-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+.pantry-inline-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(158, 62, 50, 0.22);
+  border-radius: 10px;
+  background: #fffaf3;
+}
+.pantry-inline-editor > span {
+  color: #7b4a33;
+  font: 700 11px system-ui, sans-serif;
+}
+.pantry-inline-editor input {
+  width: 96px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #d6c2ae;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: 600 13px system-ui, sans-serif;
+}
+.pantry-inline-editor button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--red);
+  color: #fff;
+  font: 700 11px system-ui, sans-serif;
+  cursor: pointer;
+}
+.pantry-inline-editor button.quiet {
+  border: 1px solid #d9c8b6;
+  background: #fff;
+  color: #6f5e52;
+}
+
+.kitchen-history-stats {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+  background: linear-gradient(135deg, #fffdf9, #f7efe5);
+}
+.kitchen-history-numbers {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.kitchen-history-numbers span {
+  display: block;
+  color: #9e5638;
+  font: 800 10px system-ui, sans-serif;
+  letter-spacing: 0.14em;
+}
+.kitchen-history-numbers h3 {
+  margin: 4px 0 4px;
+  font-size: 20px;
+}
+.kitchen-history-numbers p {
+  margin: 0;
+  color: #7a6658;
+  font-size: 12px;
+}
+.kitchen-history-metrics {
+  display: flex;
+  gap: 12px;
+}
+.kitchen-history-metrics > span {
+  min-width: 112px;
+  padding: 10px 14px;
+  border: 1px solid rgba(158, 62, 50, 0.14);
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+  letter-spacing: 0;
+}
+.kitchen-history-metrics strong {
+  display: block;
+  color: var(--red);
+  font-size: 24px;
+  line-height: 1.1;
+}
+.kitchen-history-metrics small {
+  color: #7a675a;
+  font: 600 11px system-ui, sans-serif;
+}
+.kitchen-history-top {
+  display: grid;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(110, 82, 60, 0.12);
+}
+.kitchen-history-top > span {
+  color: #846a58;
+  font: 700 11px system-ui, sans-serif;
+}
+.kitchen-history-top > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kitchen-history-top em {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid rgba(158, 62, 50, 0.15);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 600 12px system-ui, sans-serif;
+}
+.kitchen-history-top em i {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f3e4d6;
+  color: #8d3d2c;
+  font: 800 10px system-ui, sans-serif;
+}
+.kitchen-history-top em b {
+  color: var(--red);
+  font: 700 11px system-ui, sans-serif;
+}
+
+/* 5. Banquet Menu Templates Visual Elevation (18 Themes) */
+.banquet-preview {
+  box-shadow: 0 26px 64px rgba(34, 22, 14, 0.18), 0 2px 6px rgba(34, 22, 14, 0.08);
+  border-radius: 18px;
+}
+.banquet-preview:not(.template-archive-ledger):not(.template-antique-post):not(.template-ingredient-atlas) .menu-card-header > small {
+  letter-spacing: 0.24em;
+  opacity: 0.86;
+}
+.banquet-preview:not(.template-archive-ledger):not(.template-antique-post):not(.template-ingredient-atlas) .menu-card-header > .archive-card-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding: 6px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--menu-accent, #9e3e32) 32%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--menu-accent, #9e3e32) 32%, transparent);
+}
+:where(.banquet-preview:not(.template-archive-ledger):not(.template-antique-post):not(.template-ingredient-atlas):not(.template-birthday):not(.template-xuan-paper)) .menu-card-courses {
+  margin-top: 18px;
+  padding: 22px 24px;
+  border-radius: 14px;
+  background: rgba(255, 252, 246, 0.88);
+  border: 1px solid color-mix(in srgb, var(--menu-accent, #9e3e32) 22%, transparent);
+  box-shadow: 0 10px 28px rgba(30, 20, 12, 0.07);
+  backdrop-filter: blur(2px);
+}
+.banquet-preview.template-fine .menu-card-courses {
+  background: rgba(18, 16, 14, 0.76);
+  border-color: rgba(210, 174, 105, 0.34);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34);
+}
+.banquet-preview.template-spring .menu-card-courses {
+  background: rgba(96, 12, 12, 0.78);
+  border-color: rgba(241, 203, 112, 0.38);
+  box-shadow: 0 14px 34px rgba(56, 4, 4, 0.32);
+}
+.banquet-preview.template-midautumn .menu-card-courses {
+  background: rgba(12, 27, 46, 0.78);
+  border-color: rgba(225, 202, 128, 0.36);
+  box-shadow: 0 14px 34px rgba(5, 14, 28, 0.36);
+}
+.banquet-preview.template-christmas .menu-card-courses {
+  background: rgba(10, 34, 24, 0.78);
+  border-color: rgba(226, 190, 99, 0.38);
+  box-shadow: 0 14px 34px rgba(4, 18, 12, 0.34);
+}
+.banquet-preview.template-bistro-handwritten .menu-card-courses {
+  background: rgba(24, 15, 10, 0.76);
+  border-color: rgba(239, 201, 138, 0.34);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34);
+}
+.banquet-preview.template-spring .menu-card-courses article span,
+.banquet-preview.template-midautumn .menu-card-courses article span,
+.banquet-preview.template-fine .menu-card-courses article span,
+.banquet-preview.template-christmas .menu-card-courses article span,
+.banquet-preview.template-bistro-handwritten .menu-card-courses article span {
+  color: rgba(255, 246, 226, 0.86);
+}
+.banquet-preview:not(.template-xuan-paper) .menu-card-courses section h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--menu-accent, #9e3e32) 36%, transparent);
+}
+.banquet-preview .menu-card-courses section h3 span {
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.banquet-preview .menu-card-courses section h3 small {
+  letter-spacing: 0.18em;
+  opacity: 0.78;
+}
+.banquet-preview.template-xuan-paper .menu-card-courses > section {
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 16px;
+}
+.banquet-preview.template-xuan-paper .menu-card-courses section h3 {
+  display: block;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.banquet-preview.template-xuan-paper .menu-card-courses section h3 span {
+  white-space: nowrap;
+  font-size: 19px;
+}
+.banquet-preview.template-xuan-paper .menu-card-courses section h3 small {
+  display: block;
+  margin-top: 5px;
+  letter-spacing: 0.14em;
+  font-size: 9px;
+}
+.banquet-preview .menu-card-courses article {
+  padding-block: 7px;
+  align-items: baseline;
+}
+.banquet-preview .menu-card-courses article strong {
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+}
+.banquet-preview .menu-card-courses article span {
+  line-height: 1.65;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.banquet-preview .menu-card-footer {
+  margin-top: 18px;
+  padding-top: 10px;
+}
+.banquet-preview .menu-card-footer p {
+  letter-spacing: 0.06em;
+  line-height: 1.7;
+}
+.banquet-preview .menu-card-footer small {
+  letter-spacing: 0.18em;
+  opacity: 0.82;
+}
+
+@media (max-width: 720px) {
+  .menu-search-bar {
+    margin-inline: 14px;
+    padding: 10px 12px;
+    border-radius: 15px;
+  }
+  .accepting-banquet-shortcut {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 16px;
+  }
+  .accepting-banquet-shortcut .primary-button {
+    width: 100%;
+  }
+  .kitchen-history-stats { padding: 16px; }
+  :where(.banquet-preview:not(.template-archive-ledger):not(.template-antique-post):not(.template-ingredient-atlas):not(.template-birthday):not(.template-xuan-paper)) .menu-card-courses {
+    padding: 16px 14px;
+  }
+  .banquet-preview.template-xuan-paper .menu-card-courses > section {
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+
+/* ===== Kinfolk Eastern Editorial Homepage Redesign ===== */
+.friend-menu .topbar {
+  background: rgba(250, 247, 242, 0.92);
+  border-bottom: 1px solid rgba(45, 36, 28, 0.08);
+  backdrop-filter: blur(12px);
+}
+.friend-menu .brand-mark {
+  border-radius: 10px;
+  background: #9e3e32;
+  box-shadow: 0 4px 12px rgba(158, 62, 50, 0.22);
+}
+.topbar-guest-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.topbar-kitchen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border: 1px solid rgba(45, 36, 28, 0.12);
+  border-radius: 999px;
+  background: #fffdf9;
+  color: #4a3f37;
+  font: 600 11px system-ui, sans-serif;
+  letter-spacing: 0.06em;
+}
+.topbar-chef-link {
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  color: #7c6d60;
+  font: 500 11px system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+}
+.topbar-chef-link:hover {
+  color: #9e3e32;
+  border-color: rgba(158, 62, 50, 0.22);
+  background: rgba(158, 62, 50, 0.05);
+}
+.topbar-kitchen-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #3d8b5a;
+  box-shadow: 0 0 0 3px rgba(61, 139, 90, 0.16);
+}
+.topbar-kitchen-pill.closed i {
+  background: #c4493b;
+  box-shadow: 0 0 0 3px rgba(196, 73, 59, 0.16);
+}
+
+.friend-menu .hero.hero-editorial {
+  width: min(1320px, calc(100% - 40px));
+  min-height: 490px;
+  margin: 22px auto 12px;
+  padding: clamp(28px, 4.2vw, 60px) clamp(24px, 4.5vw, 64px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(240px, 0.92fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 64px);
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: linear-gradient(180deg, #fcfaf5 0%, #f5efe5 100%);
+  color: #1f1a16;
+  box-shadow: 0 24px 60px rgba(42, 30, 20, 0.05);
+  overflow: visible;
+}
+.friend-menu .hero.hero-editorial::before {
+  inset: 12px;
+  border: 1px solid rgba(158, 62, 50, 0.11);
+  border-radius: 3px;
+}
+.friend-menu .hero.hero-editorial::after {
+  display: none;
+}
+.hero-editorial-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  color: #9e3e32;
+}
+.hero-editorial-eyebrow span {
+  font: 700 10px system-ui, sans-serif;
+  letter-spacing: 0.24em;
+}
+.hero-editorial-eyebrow i {
+  display: block;
+  width: 28px;
+  height: 1px;
+  background: rgba(158, 62, 50, 0.45);
+}
+.hero-editorial-eyebrow strong {
+  font: 600 13px "Noto Serif SC", "Songti SC", serif;
+  letter-spacing: 0.2em;
+}
+.friend-menu .hero.hero-editorial .hero-greeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 22px;
+}
+.friend-menu .hero.hero-editorial .hero-greeting > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border: 1px solid rgba(61, 139, 90, 0.28);
+  border-radius: 999px;
+  background: rgba(61, 139, 90, 0.08);
+  color: #2f6b45;
+  font: 600 11px system-ui, sans-serif;
+}
+.friend-menu .hero.hero-editorial .hero-greeting > span i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #3d8b5a;
+}
+.friend-menu .hero.hero-editorial .hero-greeting > span.closed {
+  border-color: rgba(158, 62, 50, 0.3);
+  background: rgba(158, 62, 50, 0.08);
+  color: #9e3e32;
+}
+.friend-menu .hero.hero-editorial .hero-greeting > span.closed i {
+  background: #c4493b;
+}
+.friend-menu .hero.hero-editorial .hero-greeting > small {
+  color: #7c6d60;
+  font: 12px/1.5 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+}
+.friend-menu .hero.hero-editorial h1 {
+  margin: 0;
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: clamp(42px, 5.2vw, 68px);
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: 0.06em;
+}
+.friend-menu .hero.hero-editorial h1::after {
+  display: none;
+}
+.friend-menu .hero.hero-editorial h1 em {
+  font-style: normal;
+  color: #9e3e32;
+}
+.friend-menu .hero.hero-editorial .hero-copy > p {
+  max-width: 440px;
+  margin: 22px 0 0;
+  color: #65584d;
+  font: 15px/1.95 "Noto Serif SC", "Songti SC", system-ui, sans-serif;
+  letter-spacing: 0.03em;
+}
+.friend-menu .hero.hero-editorial .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px;
+  margin-top: 34px;
+}
+.friend-menu .hero.hero-editorial .hero-actions > a {
+  min-height: 48px;
+  padding: 0 28px;
+  border-radius: 4px;
+  background: #1f1a16;
+  color: #fcfaf5;
+  font: 600 13px system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  text-decoration: none;
+  box-shadow: 0 12px 28px rgba(31, 26, 22, 0.16);
+  transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+.friend-menu .hero.hero-editorial .hero-actions > a:hover {
+  background: #9e3e32;
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px rgba(158, 62, 50, 0.24);
+}
+.friend-menu .hero.hero-editorial .hero-actions > p {
+  margin: 0;
+  padding-left: 18px;
+  border-left: 1px solid rgba(45, 36, 28, 0.16);
+}
+.friend-menu .hero.hero-editorial .hero-actions > p strong {
+  display: block;
+  color: #2d241d;
+  font: 600 13px "Noto Serif SC", "Songti SC", serif;
+  letter-spacing: 0.08em;
+}
+.friend-menu .hero.hero-editorial .hero-actions > p small {
+  display: block;
+  margin-top: 2px;
+  color: #847568;
+  font: 11px system-ui, sans-serif;
+}
+
+/* Gallery-framed upright chef portrait (no tilt, no stickers) */
+.friend-menu .hero.hero-editorial .hero-visual {
+  min-height: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-frame {
+  position: relative;
+  margin: 0;
+  width: min(400px, 100%);
+  padding: 14px 14px 16px;
+  border: 1px solid rgba(45, 36, 28, 0.12);
+  border-radius: 4px;
+  background: #fffdf9;
+  box-shadow: 0 26px 56px rgba(34, 24, 16, 0.1);
+  transform: none;
+  overflow: visible;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 4.6;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #1a1614;
+}
+.friend-menu .hero.hero-editorial .chef-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+  transform: none;
+  border-radius: 0;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-frame::before,
+.friend-menu .hero.hero-editorial .chef-portrait-frame::after {
+  display: none;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-caption {
+  position: static;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 13px;
+  padding: 10px 2px 0;
+  border-top: 1px solid rgba(45, 36, 28, 0.08);
+  background: transparent;
+  backdrop-filter: none;
+  color: #2b231d;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-caption span {
+  color: #9b8c7e;
+  font: 700 9px system-ui, sans-serif;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+.friend-menu .hero.hero-editorial .chef-portrait-caption strong {
+  color: #2b231d;
+  font: 600 12px "Noto Serif SC", "Songti SC", serif;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .friend-menu .hero.hero-editorial {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 30px 22px;
+    width: calc(100% - 24px);
+    margin: 14px auto 8px;
+  }
+  .friend-menu .hero.hero-editorial .hero-visual {
+    justify-content: center;
+  }
+  .friend-menu .hero.hero-editorial .chef-portrait-frame {
+    width: min(360px, 100%);
+  }
+  .friend-menu .hero.hero-editorial .chef-portrait-media {
+    aspect-ratio: 4 / 3.8;
+  }
+}
+
+
+/* ===== Kinfolk Full-Page Friend Menu Editorial Upgrade ===== */
+
+/* 0. Flush alignment for section heading, search bar & count pill */
+.friend-menu .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 20px;
+  padding: 0;
+}
+.friend-menu .section-heading::before,
+.friend-menu .section-heading::after,
+.friend-menu .section-heading h2::after {
+  display: none;
+}
+.friend-menu .section-heading .eyebrow {
+  color: #9e3e32;
+  letter-spacing: 0.2em;
+}
+.friend-menu .section-heading h2 {
+  margin: 6px 0 6px;
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+}
+.friend-menu .section-heading p {
+  margin: 0;
+  color: #6b5d51;
+}
+.friend-menu .menu-search-bar {
+  margin: 0 0 20px;
+}
+
+/* 1. Light, airy Category Index (replaces heavy dark-brown box) */
+.friend-menu .category-tabs-shell {
+  padding: 20px 24px 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fcfaf5;
+  color: #1f1a16;
+  box-shadow: 0 10px 30px rgba(42, 30, 20, 0.04);
+}
+.friend-menu .category-tabs-heading span {
+  color: #9e3e32;
+  letter-spacing: 0.2em;
+}
+.friend-menu .category-tabs-heading strong {
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+}
+.friend-menu .category-tabs-heading small {
+  color: #7c6d60;
+  background: #f3ede3;
+  border: 1px solid rgba(45, 36, 28, 0.08);
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+.friend-menu .category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 8px;
+  margin-top: 14px;
+}
+.friend-menu .category-tabs button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(45, 36, 28, 0.11);
+  background: #fffdf9;
+  color: #4b4038;
+  transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.18s;
+}
+.friend-menu .category-tabs button:hover {
+  border-color: rgba(158, 62, 50, 0.36);
+  color: #1f1a16;
+}
+.friend-menu .category-tabs button small {
+  background: #f3ede4;
+  color: #847467;
+}
+.friend-menu .category-tabs button.active {
+  border-color: #1f1a16;
+  background: #1f1a16;
+  color: #fcfaf5;
+  box-shadow: 0 8px 18px rgba(31, 26, 22, 0.16);
+}
+.friend-menu .category-tabs button.active small {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+/* 2. Desktop "阿德推荐" Horizontal Editorial Gallery (zero orphan slots!) */
+.friend-menu .desktop-ade-picks {
+  margin: 26px 0 36px;
+  padding: 26px 28px 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: linear-gradient(180deg, #f7f1e7 0%, #faf6ef 100%);
+  color: #1f1a16;
+  box-shadow: 0 14px 36px rgba(42, 30, 20, 0.05);
+}
+.friend-menu .desktop-ade-picks > header span {
+  color: #9e3e32;
+  letter-spacing: 0.22em;
+}
+.friend-menu .desktop-ade-picks > header h3 {
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: 26px;
+}
+.friend-menu .desktop-ade-picks > header p {
+  color: #6d6054;
+  font-size: 12px;
+}
+.friend-menu .desktop-ade-picks > header > small {
+  border-color: rgba(158, 62, 50, 0.22);
+  background: #fffdf9;
+  color: #9e3e32;
+}
+.friend-menu .desktop-ade-picks-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 14px;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(158, 62, 50, 0.25) transparent;
+}
+.friend-menu .desktop-ade-pick-card {
+  flex: 0 0 330px;
+  scroll-snap-align: start;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fffdf9;
+  padding: 11px;
+  box-shadow: 0 8px 22px rgba(42, 30, 20, 0.05);
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.friend-menu .desktop-ade-pick-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(158, 62, 50, 0.28);
+  box-shadow: 0 14px 28px rgba(42, 30, 20, 0.09);
+}
+.friend-menu .desktop-ade-pick-photo {
+  border-radius: 4px;
+}
+.friend-menu .desktop-ade-pick-photo > b {
+  border-radius: 3px;
+  background: rgba(31, 26, 22, 0.84);
+  letter-spacing: 0.08em;
+}
+.friend-menu .desktop-ade-pick-action > button {
+  border-radius: 4px;
+  background: #1f1a16;
+  color: #fcfaf5;
+  text-decoration: none;
+}
+.friend-menu .desktop-ade-pick-action > button:disabled {
+  background: #f3ede4;
+  color: #8b7b6d;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  text-decoration: none;
+  padding: 0 12px;
+}
+
+/* 3. Dish Cards: Clean Editorial Frame & Graceful Readonly Buttons (NO strikethrough!) */
+.friend-menu .dish-card {
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fffdf9;
+  box-shadow: 0 8px 24px rgba(42, 30, 20, 0.04);
+}
+.friend-menu .dish-art {
+  border-radius: 5px 5px 0 0;
+}
+.friend-menu .dish-card .quantity-control .add {
+  border-radius: 4px;
+  background: #1f1a16;
+  color: #fcfaf5;
+  text-decoration: none;
+}
+.friend-menu .dish-card .quantity-control .add:hover:not(:disabled) {
+  background: #9e3e32;
+}
+.friend-menu .dish-card .quantity-control .add:disabled {
+  background: #f5efe7;
+  color: #8c7b6d;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  box-shadow: none;
+  text-decoration: none;
+}
+.friend-menu .dish-card .quantity-control .add:disabled span {
+  text-decoration: none;
+}
+.friend-menu .dish-safety-tags span {
+  border-radius: 3px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #f8f3eb;
+  color: #6b5c4f;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.friend-menu .menu-readonly-notice {
+  border-radius: 6px;
+  border: 1px solid rgba(158, 62, 50, 0.2);
+  background: #fcf7f1;
+  box-shadow: none;
+}
+.friend-menu .menu-count-pill {
+  border-radius: 6px;
+  background: #1f1a16;
+  color: #fcfaf5;
+}
+
+/* 4. Meet Your Chef: Seamless Editorial Spread (no top-right photo seam) */
+.friend-menu .chef-story {
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fcfaf5;
+  box-shadow: 0 18px 46px rgba(42, 30, 20, 0.05);
+  overflow: hidden;
+}
+.friend-menu .chef-story-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+/* 5. Promise Strip: Kinfolk Linear-Icon Three-Column Gallery (equal-height cards, flush alignment) */
+.friend-menu .promise-strip.promise-editorial {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fcfaf5;
+  color: #1f1a16;
+  padding: clamp(28px, 4vw, 44px);
+  box-shadow: 0 16px 42px rgba(42, 30, 20, 0.04);
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 0 0 20px;
+  margin: 0;
+  border-bottom: 1px solid rgba(45, 36, 28, 0.09);
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading span {
+  display: block;
+  width: 100%;
+  color: #9e3e32;
+  letter-spacing: 0.22em;
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading h2 {
+  margin: 0;
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading h2 br {
+  display: none;
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading p {
+  margin: 0;
+  color: #6b5d51;
+  text-align: right;
+}
+.friend-menu .promise-strip.promise-editorial .promise-heading p br {
+  display: none;
+}
+.friend-menu .promise-strip.promise-editorial .promise-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  padding: 24px 22px;
+  border-radius: 4px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  background: #fffdf9;
+  color: #1f1a16;
+  box-shadow: none;
+}
+.friend-menu .promise-strip.promise-editorial .promise-card > span {
+  position: absolute;
+  top: 24px;
+  right: 22px;
+  margin: 0;
+  color: #9e3e32;
+  font: 700 12px Georgia, serif;
+  letter-spacing: 0.16em;
+  line-height: 36px;
+}
+.friend-menu .promise-strip.promise-editorial .promise-icon {
+  position: static;
+  width: 36px;
+  height: 36px;
+  margin: 0 0 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(158, 62, 50, 0.24);
+  border-radius: 999px;
+  background: #faf4ec;
+  color: #9e3e32;
+}
+.friend-menu .promise-strip.promise-editorial .promise-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.friend-menu .promise-strip.promise-editorial .promise-card strong {
+  margin: 0;
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.friend-menu .promise-strip.promise-editorial .promise-card p {
+  margin: 0;
+  color: #6b5d51;
+  font: 12px/1.75 system-ui, sans-serif;
+}
+
+/* 6. Footer: Higher Contrast Editorial Bar & Breathing Room Above Floating Cart */
+.friend-menu footer {
+  background: #1f1a16;
+  color: #f4ece0;
+  border-top: 1px solid rgba(255, 248, 237, 0.08);
+  padding-bottom: 96px;
+}
+@media (max-width: 720px) {
+  .friend-menu .promise-strip.promise-editorial {
+    grid-template-columns: 1fr;
+    padding: 22px 16px;
+  }
+  .friend-menu .promise-strip.promise-editorial .promise-heading p {
+    text-align: left;
+  }
+}
+.friend-menu footer > span {
+  color: #e6c68f;
+  letter-spacing: 0.14em;
+}
+.friend-menu footer > p {
+  color: rgba(244, 236, 224, 0.84);
+}
+.friend-menu .footer-chef-link {
+  color: rgba(230, 198, 143, 0.86);
+  border-bottom-color: rgba(230, 198, 143, 0.38);
+}
+.friend-menu .footer-chef-link:hover {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+
+
+/* ===== Chef Workbench E2E UI & Alignment Bug Fixes ===== */
+
+/* 1. Prevent "刷新订单" button from wrapping vertically into 4 lines */
+.chef-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.chef-heading-actions .refresh-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-width: max-content;
+  padding-inline: 16px;
+}
+
+/* 2. Tab 02: Soften stat cards & add proper padding to "查看范围" */
+.chef-shell .stats-row > div {
+  border-radius: 14px;
+  border: 1px solid rgba(45, 36, 28, 0.1);
+  border-left: 3px solid #9e3e32;
+  background: #fffdf9;
+  box-shadow: 0 8px 22px rgba(42, 30, 20, 0.04);
+}
+.shopping-panel .shopping-scope {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px 4px;
+  color: #6b5d51;
+  font: 600 11px system-ui, sans-serif;
+}
+.shopping-panel .shopping-scope select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d9c8b6;
+  border-radius: 9px;
+  background: #fffdf9;
+  color: #2b231d;
+  font: 12px system-ui, sans-serif;
+}
+.shopping-panel .shopping-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 3. Tab 03: Fix glued "火还没有进入制作阶段的菜" empty state */
+.cooking-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 40px 24px;
+  text-align: center;
+}
+.cooking-empty > span {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f6ede2;
+  color: #9e3e32;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* 4. Tab 04: Prevent "已开饭" status badge from squishing/wrapping */
+.order-top .status,
+.cooking-order-head .status,
+.order-card em.status {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 5. Shared Invites: Fix overflowing date input & clamp 114-dish text wall */
+.invite-creator > label {
+  display: grid;
+  gap: 6px;
+  margin: 0 22px 16px;
+  color: #6b5d51;
+  font: 600 12px system-ui, sans-serif;
+}
+.invite-creator > label input[type="date"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #d9c8b6;
+  border-radius: 10px;
+  background: #fffdf9;
+  color: #2b231d;
+  font: 13px system-ui, sans-serif;
+}
+.invite-menu-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.65;
+}
+
+/* 6. Table Journals: Hide raw native file input inside ImageDropField & align card headers */
+.image-drop-field {
+  position: relative;
+}
+.image-drop-field > input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.journal-order-card {
+  display: flex;
+  flex-direction: column;
+}
+.journal-order-card > header {
+  min-height: 92px;
+}
+.journal-order-card .journal-form {
+  flex: 1;
+}
+
+/* 7. Data Transfer notes: Restore clean list markers */
+.data-transfer-notes ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+
+
+/* ===== Mobile & WeChat In-App Browser Polish ===== */
+
+/* 1. Fix MEET YOUR CHEF text contrast on ivory editorial card (mobile & desktop) */
+.friend-menu .chef-story-copy > span {
+  color: #9e3e32;
+  letter-spacing: 0.2em;
+}
+.friend-menu .chef-story-copy h2 {
+  color: #1f1a16;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+}
+.friend-menu .chef-story-copy p {
+  color: #5c4f45;
+}
+.friend-menu .chef-story-caption {
+  background: linear-gradient(180deg, transparent, rgba(20, 15, 12, 0.72));
+  color: #fff8ed;
+}
+
+/* 2. Mobile WeChat Menu Save Modal */
+.menu-save-dialog {
+  max-width: 440px;
+  text-align: center;
+}
+.menu-save-preview {
+  margin-top: 12px;
+  max-height: 62dvh;
+  overflow-y: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(45, 36, 28, 0.12);
+  background: #faf6ef;
+}
+.menu-save-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 720px) {
+  /* Flush-left hero status row on mobile */
+  .friend-menu .hero.hero-editorial .hero-greeting {
+    align-items: flex-start;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  /* Consistent horizontal breathing room for menu heading & search bar */
+  .friend-menu .section-heading {
+    display: block;
+    padding: 0 16px;
+    margin: 0 0 14px;
+  }
+  .friend-menu .menu-search-bar {
+    margin: 0 14px 16px;
+    padding: 10px 12px;
+  }
+
+  /* Prevent iOS / WeChat WKWebView auto-zoom on focus (requires >= 16px) */
+  .menu-search-input input,
+  .shared-name-actions input,
+  .checkout-card input,
+  .checkout-card textarea {
+    font-size: 16px;
+  }
+
+  /* Kinfolk Ivory style for mobile "阿德推荐" strip */
+  .friend-menu .mobile-ade-picks {
+    margin-top: 16px;
+    background: linear-gradient(180deg, #f7f1e7 0%, #faf6ef 100%);
+    color: #1f1a16;
+    border-block: 1px solid rgba(45, 36, 28, 0.09);
+  }
+  .friend-menu .mobile-ade-picks > header span {
+    color: #9e3e32;
+  }
+  .friend-menu .mobile-ade-picks > header h3 {
+    color: #1f1a16;
+    font-family: "Noto Serif SC", "Songti SC", serif;
+  }
+  .friend-menu .mobile-ade-picks > header p {
+    color: #6b5d51;
+  }
+  .friend-menu .mobile-ade-picks > header > small {
+    color: #9e3e32;
+  }
+  .friend-menu .mobile-ade-pick-card {
+    border: 1px solid rgba(45, 36, 28, 0.1);
+    border-radius: 8px;
+    background: #fffdf9;
+    box-shadow: 0 8px 20px rgba(42, 30, 20, 0.06);
+  }
+  .friend-menu .mobile-ade-pick-photo > b {
+    background: rgba(31, 26, 22, 0.85);
+    border-radius: 3px;
+  }
+  .friend-menu .mobile-dish-control > button:disabled {
+    background: #f3ede4;
+    color: #8b7b6d;
+    border: 1px solid rgba(45, 36, 28, 0.1);
+    text-decoration: none;
+  }
+
+  /* iPhone / WeChat safe-area inset for floating cart & footer */
+  .friend-menu .floating-cart {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .friend-menu footer {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+}
