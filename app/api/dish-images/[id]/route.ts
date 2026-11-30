@@ -14,14 +14,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/i.test(id)) return new Response("Not found", { status: 404 });
     const url = new URL(request.url);
     const thumbnail = url.searchParams.get("size") === "thumb";
-    const cacheControl = url.searchParams.has("v")
-      ? "public, max-age=31536000, immutable"
-      : "public, no-cache, max-age=0, must-revalidate";
+    const cacheControl = "public, no-cache, max-age=0, must-revalidate";
     const ifNoneMatch = request.headers.get("if-none-match");
-    const uploads = getUploads();
 
     if (ifNoneMatch) {
-      const meta = await uploads.head(`dish-images/${id}`);
+      const meta = await getUploads().head(`dish-images/${id}`);
       if (!meta) return new Response("Not found", { status: 404 });
       if (meta.httpEtag) {
         const expectedEtag = thumbnail ? thumbnailEtag(meta.httpEtag) : meta.httpEtag;
@@ -37,7 +34,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       }
     }
 
-    const object = await uploads.get(`dish-images/${id}`);
+    const object = await getUploads().get(`dish-images/${id}`);
     if (!object) return new Response("Not found", { status: 404 });
     if (thumbnail) {
       const etag = thumbnailEtag(object.httpEtag);
