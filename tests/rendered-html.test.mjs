@@ -263,8 +263,8 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /dish-lightbox-card/);
   assert.match(page, /openDishLightbox/);
   assert.match(page, /getBoundingClientRect/);
-  assert.match(page, /aspectRatio: imageLightboxAspect/);
-  assert.match(page, /dishImageStyle\(imageLightboxDish\.imagePosition\)/);
+  assert.match(page, /aspectRatio: aspect/);
+  assert.match(page, /dishImageStyle\(dish\.imagePosition\)/);
   assert.match(page, /查看\$\{dish\.name\}大图/);
   assert.match(page, /event\.key === "Escape"/);
   assert.match(page, /阿德推荐/);
