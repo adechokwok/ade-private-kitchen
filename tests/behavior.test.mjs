@@ -101,9 +101,36 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
   const base = `http://127.0.0.1:${port}`;
   const password = crypto.randomUUID();
   const mockAi = http.createServer((request, response) => {
-    request.resume();
-    response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ name: "测试菜", description: "酱汁裹着软嫩鸡翅，热气一上桌就让人想先添一碗米饭。".repeat(5), ingredients: [], steps: ["焖煮入味"] }) } }] }));
+    let rawBody = "";
+    request.on("data", (chunk) => { rawBody += chunk; });
+    request.on("end", () => {
+      response.setHeader("content-type", "application/json");
+      if (rawBody.includes("牛肉末") && rawBody.includes("处理豆腐")) {
+        response.end(JSON.stringify({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                name: "麻婆豆腐",
+                description: "麻辣鲜香，豆腐嫩而不碎，花椒香气很足。",
+                ingredients: [
+                  { name: "豆腐", amount: 400, unit: "g", type: "蔬菜" },
+                  { name: "牛肉末", amount: 100, unit: "g", type: "生鲜" },
+                  { name: "郫县豆瓣酱", amount: 30, unit: "g", type: "调料" },
+                ],
+                steps: [
+                  { stage: "处理豆腐", steps: ["豆腐切成小块。", "高汤加盐小火煨10分钟。"] },
+                  { title: "炒制", content: "炒香牛肉末与豆瓣酱后下豆腐炖煮勾芡。" },
+                  { stage: "收尾出锅", content: "撒上现磨花椒面和蒜苗即可装盘。" },
+                ],
+                dietary: ["香辣", "含猪肉", "含牛羊"],
+              }),
+            },
+          }],
+        }));
+        return;
+      }
+      response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ name: "测试菜", description: "酱汁裹着软嫩鸡翅，热气一上桌就让人想先添一碗米饭。".repeat(5), ingredients: [], steps: ["焖煮入味"] }) } }] }));
+    });
   });
   mockAi.listen(0, "127.0.0.1"); await once(mockAi, "listening");
   t.after(() => new Promise(resolve => mockAi.close(resolve)));
