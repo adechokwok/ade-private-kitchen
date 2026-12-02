@@ -133,7 +133,7 @@ test("ships the private menu and chef workflow", async () => {
   assert.doesNotMatch(page, /event\.currentTarget\.reset\(\)/);
   assert.match(page, /const formElement = event\.currentTarget/);
   assert.match(page, /order-success-dialog/);
-  assert.match(page, /quantity-stepper/);
+  assert.match(page, /v2-stepper/);
   assert.match(page, /archivedOrders/);
   assert.match(page, /通知开饭 · 强提醒/);
   assert.match(page, /确认归档这顿饭/);
@@ -266,8 +266,8 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /dishImageStyle\(dish\.imagePosition\)/);
   assert.match(page, /查看\$\{dish\.name\}大图/);
   assert.match(page, /event\.key === "Escape"/);
-  assert.match(page, /阿德推荐/);
-  assert.match(page, /syncMobileCategory/);
+  assert.match(page, /主厨推荐/);
+  assert.match(page, /toggleMenuCategoryCollapse/);
   assert.match(page, /recipeLibraryQuery/);
   assert.match(page, /managed-dish-waterfall/);
   assert.doesNotMatch(page, /再显示 12 道/);
