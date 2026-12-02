@@ -16,6 +16,7 @@ test("ships the private menu and chef workflow", async () => {
       readFile(new URL("../app/components/order-success-dialog.tsx", import.meta.url), "utf8"),
       readFile(new URL("../app/components/delete-order-dialog.tsx", import.meta.url), "utf8"),
       readFile(new URL("../app/components/invite-qr-dialog.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/story-home.tsx", import.meta.url), "utf8"),
     ]).then((files) => files.join("\n")),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../next.config.ts", import.meta.url), "utf8"),
@@ -87,10 +88,11 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /饭局总览/);
   assert.match(page, /正式菜单已过期/);
   assert.match(page, /登记消耗/);
-  assert.match(page, /chef-magazine-v2\.jpg/);
-  assert.match(page, /阿德私厨志/);
+  assert.match(page, /\/story\/hero-pot\.jpg/);
+  assert.match(page, /\/story\/chef-ade\.jpg/);
+  assert.match(page, /今晚不讲客套/);
+  assert.match(page, /我是阿德，来自广东/);
   assert.match(page, /chef-serving-wide\.jpg/);
-  assert.match(page, /chef-interview-light\.png/);
   assert.doesNotMatch(page, /chef-at-counter\.jpg/);
   assert.doesNotMatch(page, /kitchen-handoff/);
   assert.match(page, /谢谢你把这一顿，交给阿德/);
@@ -103,8 +105,7 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /kitchen-status-toggle/);
   assert.match(page, /menuReadOnly/);
   assert.match(page, /今天先看菜单，不接新点单/);
-  assert.match(page, /menu-title-lines/);
-  assert.match(page, /<span>菜单照常翻，<\/span><span>厨房今天歇<\/span>/);
+  assert.match(globalStyles, /text-wrap: balance/);
   assert.match(layout, /\/wechat-share\.jpg/);
   assert.match(layout, /20260819-red-chopsticks/);
   assert.match(layout, /width: 800,\s*height: 800/);
@@ -193,12 +194,10 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(importRoute, /rotations/);
   assert.match(page, /rotateRecipeScreenshot/);
   assert.match(page, /managed-recipe-details/);
-  assert.match(page, /mobile-menu-browser/);
-  assert.match(page, /mobile-ade-picks/);
-  assert.match(page, /desktop-ade-picks/);
-  assert.match(page, /hero-editorial/);
-  assert.match(page, /ade-signature\.png/);
-  assert.match(page, /Adecho\.Kwok 手写签名/);
+  assert.match(page, /story-home/);
+  assert.match(page, /v2-featured-bento/);
+  assert.match(page, /v2-cat-pill/);
+  assert.match(page, /v2-category-groups/);
   assert.match(page, /imageLightboxDish/);
   assert.match(page, /shared-dinner-bar/);
   assert.match(page, /dish-selection-badge/);

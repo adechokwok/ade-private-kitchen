@@ -4,7 +4,6 @@ import { ArchiveCardArc, ArchiveSideNotes, MenuCardCourses } from "./components/
 
 import { ChangeEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { kitchenDate, courseForRecipe, procurementKey } from "./kitchen-domain";
 import { categories, type Dish, type Ingredient } from "./menu";
 import { activeGuestOrderStorageKey, isGuestOrderToken } from "./order-memory";
@@ -18,6 +17,7 @@ import { InviteQrDialog } from "./components/invite-qr-dialog";
 import { MenuFontLibrary } from "./components/menu-font-library";
 import { OrderSuccessDialog } from "./components/order-success-dialog";
 import { StatusUpdateDialog } from "./components/status-update-dialog";
+import { StoryHome } from "./components/story-home";
 import { prepareMenuArtworkForExport } from "./menu-export";
 import { normalizedIngredientName, prepActionForIngredient, shoppingLocation } from "./procurement-domain";
 import { productionItemsForOrder } from "./production-menu";
@@ -91,7 +91,6 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const dishFormRef = useRef<HTMLFormElement>(null);
   const dishGridRef = useRef<HTMLDivElement>(null);
   const pantryBoxRef = useRef<HTMLDivElement>(null);
-  const mobileMenuSectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const sharedNameInputRef = useRef<HTMLInputElement>(null);
   const pendingSharedDishRef = useRef("");
   const banquetPreviewRef = useRef<HTMLDivElement>(null);
@@ -108,10 +107,12 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [guestSubmitUnlockedFor, setGuestSubmitUnlockedFor] = useState("");
   const guestSubmitUnlocked = Boolean(initialInviteToken && guestSubmitUnlockedFor === initialInviteToken);
   const mode = initialMode;
-  const [viewportKind, setViewportKind] = useState<"unknown" | "mobile" | "desktop">("unknown");
+  const [guestStage, setGuestStage] = useState<"story" | "order">("story");
+  const [orderSearchOpen, setOrderSearchOpen] = useState(false);
+  const [featuredExpanded, setFeaturedExpanded] = useState(false);
+  const [collapsedMenuCategories, setCollapsedMenuCategories] = useState<Record<string, boolean>>({});
   const [chefView, setChefView] = useState<ChefView>("accepting");
   const [activeCategory, setActiveCategory] = useState("全部");
-  const [activeMobileCategory, setActiveMobileCategory] = useState("");
   const [menuSearchQuery, setMenuSearchQuery] = useState("");
   const [menuDietaryFilter, setMenuDietaryFilter] = useState("");
   const [cart, setCart] = useState<Cart>({});
@@ -348,14 +349,6 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     return () => window.clearTimeout(timer);
   }, [networkImageUrl]);
 
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 720px)");
-    const syncViewport = () => setViewportKind(media.matches ? "mobile" : "desktop");
-    syncViewport();
-    media.addEventListener("change", syncViewport);
-    return () => media.removeEventListener("change", syncViewport);
-  }, []);
-
   const dishCatalog: Dish[] = customDishes;
   const allDishes = useMemo(() => dishCatalog.filter((dish) => dish.active !== false && dish.available !== false), [dishCatalog]);
   const availableDietaryTags = useMemo(
@@ -379,16 +372,26 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const filteredDishes = activeCategory === "全部"
     ? searchedDishes
     : searchedDishes.filter((dish) => dish.category === activeCategory);
-  const recommendedDishes = useMemo(() => allDishes.filter((dish) => dish.featured), [allDishes]);
+  const recommendedDishes = useMemo(() => {
+    const featured = allDishes.filter((dish) => dish.featured);
+    if (!menuDietaryFilter) return featured;
+    return featured.filter((dish) => cleanGuestDietaryTags(dish.dietary).includes(menuDietaryFilter));
+  }, [allDishes, menuDietaryFilter]);
   const managedCategoryEmoji = useMemo(() => Object.fromEntries(managedCategories.map((category) => [category.name, category.emoji || categoryEmoji[category.name] || "•"])), [managedCategories]);
-  const mobileMenuGroups = useMemo(() => {
+  const categorizedMenuGroups = useMemo(() => {
+    if (activeCategory !== "全部") {
+      return filteredDishes.length ? [{ name: activeCategory, dishes: filteredDishes }] : [];
+    }
     const groups: Array<{ name: string; dishes: Dish[] }> = [];
     menuCategories.forEach((category) => {
       const categoryDishes = searchedDishes.filter((dish) => dish.category === category);
       if (categoryDishes.length) groups.push({ name: category, dishes: categoryDishes });
     });
+    const known = new Set(menuCategories);
+    const uncategorized = searchedDishes.filter((dish) => !known.has(dish.category));
+    if (uncategorized.length) groups.push({ name: "其他", dishes: uncategorized });
     return groups;
-  }, [searchedDishes, menuCategories]);
+  }, [activeCategory, filteredDishes, searchedDishes, menuCategories]);
   const recipeLibraryCategories = useMemo(() => {
     const managedNames = managedCategories.map((category) => category.name);
     const managedNameSet = new Set(managedNames);
@@ -524,14 +527,11 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
   const selectMenuCategory = (category: string) => {
     setActiveCategory(category);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => dishGridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const selectMobileMenuCategory = (category: string) => {
-    setActiveMobileCategory(category);
-    mobileMenuSectionRefs.current[category]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const toggleMenuCategoryCollapse = (category: string) => {
+    setCollapsedMenuCategories((current) => ({ ...current, [category]: !current[category] }));
   };
 
   const composeFromOrder = (orderId: string) => {
@@ -1138,31 +1138,6 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     const timer = window.setInterval(() => setTimerNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [dishTimers]);
-
-  useEffect(() => {
-    if (mode !== "menu" || !mobileMenuGroups.length) return;
-    let animationFrame = 0;
-    const syncMobileCategory = () => {
-      window.cancelAnimationFrame(animationFrame);
-      animationFrame = window.requestAnimationFrame(() => {
-        if (window.innerWidth > 720) return;
-        let current = mobileMenuGroups[0].name;
-        mobileMenuGroups.forEach((group) => {
-          const section = mobileMenuSectionRefs.current[group.name];
-          if (section && section.getBoundingClientRect().top <= 128) current = group.name;
-        });
-        setActiveMobileCategory((value) => value === current ? value : current);
-      });
-    };
-    syncMobileCategory();
-    window.addEventListener("scroll", syncMobileCategory, { passive: true });
-    window.addEventListener("resize", syncMobileCategory);
-    return () => {
-      window.cancelAnimationFrame(animationFrame);
-      window.removeEventListener("scroll", syncMobileCategory);
-      window.removeEventListener("resize", syncMobileCategory);
-    };
-  }, [mobileMenuGroups, mode]);
 
   useEffect(() => () => {
     recipeScreenshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -2129,9 +2104,9 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     } catch (error) { setNotice(error instanceof Error ? error.message : "日期保存失败"); }
   };
 
-  const handleInviteLogoTap = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+  const handleInviteLogoTap = (event?: ReactMouseEvent<HTMLElement>) => {
     if (mode !== "menu" || activeInvite?.mode !== "shared" || !sharedDinner || sharedDinner.orderToken) return;
-    event.preventDefault();
+    event?.preventDefault();
     if (guestSubmitUnlocked) return;
     const count = guestSubmitTapRef.current.token === activeInvite.token ? guestSubmitTapRef.current.count + 1 : 1;
     guestSubmitTapRef.current = { token: activeInvite.token, count };
@@ -2452,76 +2427,151 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const today = kitchenDate();
   const statusUpdateOrder = statusUpdateDraft ? orders.find((order) => order.id === statusUpdateDraft.orderId) ?? null : null;
 
+  const storyInviteBanner = isSharedInvite
+    ? `阿德邀请你一起点今晚的菜${activeInvite?.title ? ` · ${activeInvite.title}` : " · 共享饭局"}`
+    : brandedInvite
+      ? `${brandedInvite.title}${brandedInvite.mealDate ? ` · ${brandedInvite.mealDate}` : ""}`
+      : "";
+  const showingStoryHome = mode === "menu" && guestStage === "story" && !orderProgressUrl;
+
   return (
-    <main className={mode === "menu" ? "friend-menu" : "chef-shell"}>
+    <main className={mode === "menu" ? (showingStoryHome ? "friend-menu is-story-stage" : "friend-menu is-order-stage") : "chef-shell"}>
       <style>{menuFontCss(menuFonts)}</style>
-      <header className="topbar">
-        <Link className="brand" href="/" onClick={handleInviteLogoTap} aria-label="回到菜单">
-          <span className="brand-mark">德</span>
-          <span><strong>阿德小厨房</strong><small>只招待我喜欢的人</small></span>
-        </Link>
-        <nav className="mode-switch" aria-label="页面切换">
-          {mode === "menu" ? (
-            <div className="topbar-guest-actions">
-              <span className={`topbar-kitchen-pill${kitchenOpen ? "" : " closed"}`}>
-                <i aria-hidden="true" />
-                <span>{kitchenOpen ? "今日营业" : "今日休息"}</span>
-              </span>
-              <Link className="topbar-chef-link" href="/chef">主厨工作台</Link>
-            </div>
-          ) : (
-            <>
-              <Link href="/">朋友点菜</Link>
-              <Link className="active" href="/chef">主厨入口</Link>
-            </>
-          )}
-          {mode === "chef" && chefUser && <span className="chef-user">{chefUser}</span>}
-          {mode === "chef" && showChefLogout && <form className="chef-logout" action="/api/auth/logout" method="post"><button type="submit">退出</button></form>}
-        </nav>
-      </header>
+      {mode === "chef" && (
+        <header className="topbar">
+          <Link className="brand" href="/" onClick={handleInviteLogoTap} aria-label="回到菜单">
+            <span className="brand-mark">德</span>
+            <span><strong>阿德小厨房</strong><small>只招待我喜欢的人</small></span>
+          </Link>
+          <nav className="mode-switch" aria-label="页面切换">
+            <Link href="/">朋友点菜</Link>
+            <Link className="active" href="/chef">主厨入口</Link>
+            {chefUser && <span className="chef-user">{chefUser}</span>}
+            {showChefLogout && <form className="chef-logout" action="/api/auth/logout" method="post"><button type="submit">退出</button></form>}
+          </nav>
+        </header>
+      )}
 
       {mode === "menu" ? (
-        <>
-          <section className={`hero hero-editorial${brandedInvite ? ` invite-hero theme-${brandedInvite.theme}` : ""}`}>
-            <div className="hero-copy">
-              <div className="hero-editorial-eyebrow">
-                <span>ADE&apos;S PRIVATE KITCHEN</span>
-                <i aria-hidden="true" />
-                <strong>阿德私厨志</strong>
-              </div>
-              <div className="hero-greeting">
-                <span className={!kitchenOpen ? "closed" : ""}><i></i> {!kitchenOpen ? "厨房今天休息" : brandedInvite ? "你的专属饭局" : "厨房今日营业"}</span>
-                <small>{!kitchenOpen ? "今日歇灶 · 菜单照常翻阅" : brandedInvite ? brandedInvite.mealDate : "提前说一声，省得我临时去菜场狂奔"}</small>
-              </div>
-              <h1>{brandedInvite ? brandedInvite.title : <>想吃什么，<br /><em>我给你做。</em></>}</h1>
-              <p>{brandedInvite?.message || "不看价目表，也不必替主厨省事。挑几道你惦记的菜，剩下的交给灶台。"}</p>
-              <div className="hero-actions">
-                <a href="#weekly-menu">{menuReadOnly ? "翻看菜单" : "开始点菜"} <span>↓</span></a>
-                <p><strong>{menuReadOnly ? "只看不点" : "一桌现做"}</strong><small>{menuReadOnly ? "等绿灯亮起再来约饭" : "只招待我喜欢的人"}</small></p>
-              </div>
-            </div>
-            <div className="hero-visual">
-              <figure className="chef-portrait-frame">
-                <div className="chef-portrait-media">
-                  <Image className="chef-portrait" src="/chef-magazine-v2.jpg" width={1600} height={1600} priority alt="阿德主厨在厨房为朋友准备菜品" />
+        showingStoryHome ? (
+          <StoryHome
+            kitchenOpen={kitchenOpen}
+            inviteBanner={storyInviteBanner}
+            onStartOrdering={() => {
+              setGuestStage("order");
+              window.scrollTo({ top: 0, behavior: "instant" });
+            }}
+            onLogoTap={() => handleInviteLogoTap()}
+          />
+        ) : (
+        <div className="v2-order-page">
+          <header className="v2-order-header">
+            <div className="v2-order-header-inner">
+              <div className="v2-order-header-top">
+                <button
+                  type="button"
+                  className="v2-back-story-btn"
+                  onClick={() => {
+                    setGuestStage("story");
+                    window.scrollTo({ top: 0, behavior: "instant" });
+                  }}
+                >
+                  ← 厨房故事
+                </button>
+                <button type="button" className="v2-order-title-btn" onClick={handleInviteLogoTap}>
+                  {brandedInvite ? brandedInvite.title : "今晚菜单"}
+                </button>
+                <div className="v2-header-right-tools">
+                  <button
+                    type="button"
+                    className={`v2-search-toggle${orderSearchOpen || menuSearchQuery ? " active" : ""}`}
+                    onClick={() => {
+                      if (orderSearchOpen) {
+                        setOrderSearchOpen(false);
+                        setMenuSearchQuery("");
+                      } else {
+                        setOrderSearchOpen(true);
+                      }
+                    }}
+                    aria-label="搜索菜品"
+                  >
+                    ⌕ 搜菜
+                  </button>
+                  <span className={`v2-status-dot${kitchenOpen ? "" : " closed"}`}>
+                    ● {kitchenOpen ? "接单中" : "今日休息"}
+                  </span>
+                  <Link className="v2-chef-link" href="/chef">主厨工作台</Link>
                 </div>
-                <figcaption className="chef-portrait-caption">
-                  <span>{brandedInvite ? "PRIVATE TABLE" : "TONIGHT'S CHEF"}</span>
-                  <strong>阿德 · 为你掌勺</strong>
-                </figcaption>
-              </figure>
-            </div>
-          </section>
+              </div>
 
-          {orderProgressUrl && <section className="order-success-card"><span>谢谢你来吃饭</span><h2>这份想吃的，阿德已经接住了</h2><p>从确认、买菜到开火，这张进度卡都会及时告诉你。带着好胃口来，剩下的交给厨房。</p><a href={orderProgressUrl}>查看我的厨房进度 <b>→</b></a></section>}
+              {(orderSearchOpen || menuSearchQuery) && (
+                <div className="v2-search-bar" role="search" aria-label="搜索菜品">
+                  <input
+                    type="search"
+                    value={menuSearchQuery}
+                    onChange={(event) => setMenuSearchQuery(event.target.value)}
+                    placeholder="输入菜名、口味或忌口标签，例如：排骨、虾、牛腩…"
+                    aria-label="搜索菜品"
+                    autoFocus
+                  />
+                  {menuSearchQuery && <button type="button" onClick={() => setMenuSearchQuery("")} aria-label="清空搜索">×</button>}
+                </div>
+              )}
 
-          <section className="menu-section" id="weekly-menu">
-            {menuReadOnly && <div className="menu-readonly-notice" role="status"><span>歇</span><div><strong>今天先看菜单，不接新点单</strong><p>喜欢的菜可以先记在心里，等厨房重新亮起绿灯，再把这一顿约起来。</p></div></div>}
-            <div className="section-heading">
-              <div><span className="eyebrow">{brandedInvite ? "YOUR PRIVATE DINNER MENU" : "THIS SEASON'S TABLE"}</span><h2 className={menuReadOnly ? "menu-title-lines" : undefined}>{menuReadOnly ? <><span>菜单照常翻，</span><span>厨房今天歇</span></> : brandedInvite ? "这桌菜，等你翻牌" : "今晚想翻哪道牌"}</h2><p>{menuReadOnly ? "先慢慢逛着，等绿灯亮起随时开约。" : brandedInvite ? "阿德特意为这场饭局留出的菜单。" : "挑你最想吃的，洗碗这事归我。"}</p></div>
-              <div className="menu-count-pill"><strong>{allDishes.length}</strong><span>道拿手菜<br />随时待命</span></div>
+              <div className="v2-h-scroll-wrap">
+                <div className="v2-h-scroll-strip" role="tablist" aria-label="菜品大类">
+                  {["全部", ...menuCategories].map((category) => {
+                    const count = category === "全部" ? searchedDishes.length : searchedDishes.filter((dish) => dish.category === category).length;
+                    return (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeCategory === category}
+                        key={category}
+                        className={`v2-cat-pill${activeCategory === category ? " active" : ""}`}
+                        onClick={() => selectMenuCategory(category)}
+                      >
+                        {category !== "全部" && <span aria-hidden="true">{managedCategoryEmoji[category] || categoryEmoji[category] || ""}</span>}
+                        <b>{category}</b>
+                        <small>{count}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {availableDietaryTags.length > 0 && (
+                <div className="v2-h-scroll-wrap">
+                  <div className="v2-h-scroll-strip" role="group" aria-label="忌口与特点快筛">
+                    <button
+                      type="button"
+                      className={`v2-tag-pill${!menuDietaryFilter ? " active" : ""}`}
+                      onClick={() => setMenuDietaryFilter("")}
+                    >
+                      全部口味
+                    </button>
+                    {availableDietaryTags.map((tag) => (
+                      <button
+                        type="button"
+                        key={tag}
+                        className={`v2-tag-pill${menuDietaryFilter === tag ? " active" : ""}`}
+                        onClick={() => setMenuDietaryFilter((current) => current === tag ? "" : tag)}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
+          </header>
+
+          <div className="v2-order-body" id="weekly-menu" ref={dishGridRef}>
+            {orderProgressUrl && <section className="order-success-card"><span>谢谢你来吃饭</span><h2>这份想吃的，阿德已经接住了</h2><p>从确认、买菜到开火，这张进度卡都会及时告诉你。带着好胃口来，剩下的交给厨房。</p><a href={orderProgressUrl}>查看我的厨房进度 <b>→</b></a></section>}
+
+            {menuReadOnly && <div className="menu-readonly-notice" role="status"><span>歇</span><div><strong>今天先看菜单，不接新点单</strong><p>厨房今天休息，喜欢的菜可以先记在心里，等重新亮起绿灯再约起来。</p></div></div>}
             {inviteLoading && <div className="invite-loading">正在把共享菜单端上来…</div>}
+
             {activeInvite?.mode === "shared" && sharedDinner && <section className="shared-dinner-bar" aria-label="多人共享饭局">
               <div className="shared-dinner-intro">
                 <span>SHARED DINNER · {sharedDinner.guests.length} 位朋友已加入</span>
@@ -2548,167 +2598,218 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               {guestSubmitUnlocked && !sharedDinner.orderToken && <button className="shared-submit-unlocked" type="button" onClick={openCheckout} disabled={!kitchenOpen || sharedNameRequired || !sharedDinner.guestToken || !sharedDinner.aggregate.length}>提交这桌菜单<span>→</span></button>}
               {sharedDinner.orderToken && <a className="shared-dinner-progress" href={`/order/${sharedDinner.orderToken}`}>这桌已送进厨房 · 查看实时进度与主厨菜单 →</a>}
             </section>}
+
             {brandedInvite && brandedInvite.recommendedDishIds.length > 0 && <div className="recommended-combo"><span>主厨搭配</span><strong>如果不想纠结，就从这几道开始</strong><div>{brandedInvite.recommendedDishIds.map((id) => dishCatalog.find((dish) => dish.id === id)).filter(Boolean).map((dish) => <button type="button" key={dish!.id} disabled={menuSelectionDisabled} onClick={() => updateQuantity(dish!.id, 1)}>{dish!.name}<i>＋</i></button>)}</div></div>}
-            <div className="menu-search-bar" role="search" aria-label="搜菜与快捷筛选">
-              <label className="menu-search-input">
-                <span aria-hidden="true">⌕</span>
-                <input
-                  type="search"
-                  value={menuSearchQuery}
-                  onChange={(event) => setMenuSearchQuery(event.target.value)}
-                  placeholder="搜菜名、风味或忌口标签…"
-                  aria-label="搜索菜品"
-                />
-                {menuSearchQuery && <button type="button" onClick={() => setMenuSearchQuery("")} aria-label="清空搜索">×</button>}
-              </label>
-              {availableDietaryTags.length > 0 && (
-                <div className="menu-dietary-chips" role="group" aria-label="忌口与特点快筛">
-                  {availableDietaryTags.map((tag) => (
-                    <button
-                      type="button"
-                      key={tag}
-                      className={menuDietaryFilter === tag ? "active" : ""}
-                      onClick={() => setMenuDietaryFilter((current) => current === tag ? "" : tag)}
-                    >
-                      {tag}
-                    </button>
-                  ))}
+
+            {isMenuFiltering && (
+              <div className="v2-filter-status">
+                <span>当前筛选共找到 {searchedDishes.length} 道菜</span>
+                <button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); }}>清空筛选</button>
+              </div>
+            )}
+
+            {/* Plan B Featured Bento (1 Large + 2 Small, Expandable, Real-time count) */}
+            {activeCategory === "全部" && !menuSearchQuery.trim() && recommendedDishes.length > 0 && (
+              <section className="v2-featured-section" aria-labelledby="v2-featured-title">
+                <div className="v2-section-head">
+                  <div>
+                    <span>CHEF&apos;S SIGNATURE</span>
+                    <h2 id="v2-featured-title">主厨推荐</h2>
+                  </div>
+                  <small>共 {recommendedDishes.length} 道招牌</small>
+                </div>
+                <div className="v2-featured-bento">
+                  {(() => {
+                    const heroDish = recommendedDishes[0];
+                    const heroQty = cart[heroDish.id] || 0;
+                    const heroTags = cleanGuestDietaryTags(heroDish.dietary).slice(0, 3);
+                    const subDishes = featuredExpanded ? recommendedDishes.slice(1) : recommendedDishes.slice(1, 3);
+                    return (
+                      <>
+                        <article className={`v2-bento-hero${heroQty ? " selected" : ""}${heroDish.soldOut ? " sold-out" : ""}`}>
+                          <div className={`v2-bento-hero-media tone-${heroDish.tone}`}>
+                            {heroDish.imageUrl ? (
+                              <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(heroDish, event.currentTarget)} aria-label={`查看${heroDish.name}大图`}>
+                                <img src={dishThumbnailUrl(heroDish.imageUrl)} loading="eager" decoding="async" style={dishImageStyle(heroDish.imagePosition)} alt={heroDish.name} />
+                                <span className="dish-image-zoom" aria-hidden="true">⌕</span>
+                              </button>
+                            ) : <span className="v2-emoji-placeholder">{heroDish.emoji}</span>}
+                            <span className="v2-chef-badge">{heroDish.soldOut ? "今日售罄" : "主厨招牌 TOP 1"}</span>
+                          </div>
+                          <div className="v2-bento-hero-body">
+                            <div className="v2-bento-hero-copy">
+                              <h3>{heroDish.name}</h3>
+                              <p>{heroDish.slogan || heroDish.description}</p>
+                              {renderSharedDishSelections(heroDish.id)}
+                              {heroTags.length > 0 && <div className="v2-dish-tags">{heroTags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
+                            </div>
+                            <div className="v2-card-action">
+                              {heroQty > 0 ? (
+                                <div className="v2-stepper" aria-label={`${heroDish.name}已选 ${heroQty} 份`}>
+                                  <button type="button" onClick={() => updateQuantity(heroDish.id, -1)} aria-label={`减少${heroDish.name}`}>−</button>
+                                  <strong>{heroQty}</strong>
+                                  <button type="button" onClick={() => updateQuantity(heroDish.id, 1)} aria-label={`增加${heroDish.name}`}>＋</button>
+                                </div>
+                              ) : (
+                                <button type="button" className="v2-add-btn" disabled={heroDish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(heroDish.id, 1)}>
+                                  {heroDish.soldOut ? "已售罄" : menuReadOnly ? "仅浏览" : "＋ 点这道"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+
+                        {subDishes.length > 0 && (
+                          <div className="v2-bento-sub-grid">
+                            {subDishes.map((dish) => {
+                              const qty = cart[dish.id] || 0;
+                              const tags = cleanGuestDietaryTags(dish.dietary).slice(0, 2);
+                              return (
+                                <article className={`v2-bento-sub-card${qty ? " selected" : ""}${dish.soldOut ? " sold-out" : ""}`} key={`bento-${dish.id}`}>
+                                  <div className={`v2-bento-sub-media tone-${dish.tone}`}>
+                                    {dish.imageUrl ? (
+                                      <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}>
+                                        <img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} />
+                                        <span className="dish-image-zoom" aria-hidden="true">⌕</span>
+                                      </button>
+                                    ) : <span className="v2-emoji-placeholder">{dish.emoji}</span>}
+                                    <span className="v2-chef-badge compact">{dish.soldOut ? "售罄" : "主厨推荐"}</span>
+                                  </div>
+                                  <div className="v2-bento-sub-body">
+                                    <div>
+                                      <h4>{dish.name}</h4>
+                                      <p>{dish.slogan || dish.description}</p>
+                                      {renderSharedDishSelections(dish.id)}
+                                    </div>
+                                    <div className="v2-bento-sub-foot">
+                                      <div className="v2-dish-tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+                                      {qty > 0 ? (
+                                        <div className="v2-stepper compact" aria-label={`${dish.name}已选 ${qty} 份`}>
+                                          <button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button>
+                                          <strong>{qty}</strong>
+                                          <button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button>
+                                        </div>
+                                      ) : (
+                                        <button type="button" className="v2-add-btn compact" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>
+                                          {dish.soldOut ? "售罄" : menuReadOnly ? "看" : "＋"}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </article>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+                {recommendedDishes.length > 3 && (
+                  <button type="button" className="v2-expand-featured-btn" onClick={() => setFeaturedExpanded((current) => !current)}>
+                    {featuredExpanded ? "收起部分主厨推荐 ↑" : `展开其余 ${recommendedDishes.length - 3} 道主厨推荐 ↓`}
+                  </button>
+                )}
+              </section>
+            )}
+
+            {/* Categorized & Collapsible Dish List */}
+            <section className="v2-menu-section" aria-label="按分类点菜">
+              <div className="v2-section-head">
+                <div>
+                  <span>MENU BY CATEGORY</span>
+                  <h2>{activeCategory === "全部" ? "按分类点菜" : activeCategory}</h2>
+                </div>
+                <small>共 {filteredDishes.length} 道菜</small>
+              </div>
+
+              {!allDishes.length && (
+                <p className="v2-empty-state" role="status">
+                  {menuLoadState === "loading" ? "正在加载菜单…" : menuLoadState === "error" ? "菜单暂时无法加载，请刷新重试。" : "主厨暂时没有上架菜品，稍后再来看看。"}
+                </p>
+              )}
+
+              {allDishes.length > 0 && categorizedMenuGroups.length === 0 && (
+                <div className="menu-empty-filter">
+                  <p>没有找到符合条件的菜品</p>
+                  <button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); setActiveCategory("全部"); }}>查看全部菜品</button>
                 </div>
               )}
-              {isMenuFiltering && (
-                <div className="menu-search-status">
-                  <span>找到 {searchedDishes.length} 道菜</span>
-                  <button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); }}>清空筛选</button>
-                </div>
-              )}
-            </div>
-            <div className="category-tabs-shell">
-              <div className="category-tabs-heading"><div><span>MENU CATEGORIES</span><strong>想吃哪一类？</strong></div><small>{activeCategory === "全部" ? `全部 ${searchedDishes.length} 道` : `${activeCategory} · ${filteredDishes.length} 道`}</small></div>
-              <div className="category-tabs" role="tablist" aria-label="菜品大类">
-                {["全部", ...menuCategories].map((category) => {
-                  const count = category === "全部" ? searchedDishes.length : searchedDishes.filter((dish) => dish.category === category).length;
-                  return <button type="button" role="tab" aria-selected={activeCategory === category} key={category} className={activeCategory === category ? "active" : ""} onClick={() => selectMenuCategory(category)}><span>{category === "全部" ? "◎" : managedCategoryEmoji[category] || categoryEmoji[category] || "•"}</span><b>{category}</b><small>{count}</small></button>;
-                })}
-              </div>
-            </div>
-            {viewportKind !== "mobile" && recommendedDishes.length > 0 && !isMenuFiltering && <section className="desktop-ade-picks" aria-labelledby="desktop-ade-picks-title">
-              <header><div><span>CHEF&apos;S SELECTION · TODAY</span><h3 id="desktop-ade-picks-title">阿德推荐</h3><p>拿不定主意时，不妨从这几道起筷。都是我最近很想端上桌的味道。</p></div><small>{recommendedDishes.length} 道心选 · 左右滑动</small></header>
-              <div className="desktop-ade-picks-grid">
-                {recommendedDishes.map((dish) => {
-                  const quantity = cart[dish.id] || 0;
-                  return <article className={`${quantity ? "desktop-ade-pick-card selected" : "desktop-ade-pick-card"}${dish.soldOut ? " sold-out" : ""}`} key={`desktop-ade-pick-${dish.id}`}>
-                    <div className={`desktop-ade-pick-photo tone-${dish.tone}`}>{dish.imageUrl ? <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}><img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} /><span className="dish-image-zoom" aria-hidden="true">⌕</span></button> : <span>{dish.emoji}</span>}<b>阿德推荐</b></div>
-                    <div className="desktop-ade-pick-copy"><small>{dish.category}</small><h4>{dish.name}</h4><p>{dish.slogan || dish.description}</p>{renderSharedDishSelections(dish.id)}</div>
-                    <div className="desktop-ade-pick-action">{quantity > 0 ? <div aria-label={`${dish.name}已选 ${quantity} 份`}><button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button><strong>{quantity}</strong><button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button></div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)}>{dish.soldOut ? "今日售罄" : menuReadOnly ? "仅浏览" : <>就想吃这道<b>＋</b></>}</button>}</div>
-                  </article>;
-                })}
-              </div>
-            </section>}
-            {viewportKind !== "desktop" && recommendedDishes.length > 0 && !isMenuFiltering && <section className="mobile-ade-picks" aria-labelledby="mobile-ade-picks-title">
-              <header><div><span>ADE&apos;S PICKS</span><h3 id="mobile-ade-picks-title">阿德推荐</h3><p>这几道，是我今天特别想做给你吃的。</p></div><small>横滑看看 →</small></header>
-              <div className="mobile-ade-picks-track">
-                {recommendedDishes.map((dish) => {
-                  const quantity = cart[dish.id] || 0;
-                  return <article className={`${quantity ? "mobile-ade-pick-card selected" : "mobile-ade-pick-card"}${dish.soldOut ? " sold-out" : ""}`} key={`ade-pick-${dish.id}`}>
-                    <div className={`mobile-ade-pick-photo tone-${dish.tone}`}>{dish.imageUrl ? <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}><img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} /><span className="dish-image-zoom" aria-hidden="true">⌕</span></button> : <span>{dish.emoji}</span>}<b>阿德推荐</b></div>
-                    <div className="mobile-ade-pick-body"><small>{dish.category}</small><h4>{dish.name}</h4><p>{dish.slogan || dish.description}</p><div className="mobile-dish-control">{quantity > 0 ? <div aria-label={`${dish.name}已选 ${quantity} 份`}><button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button><strong>{quantity}</strong><button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button></div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>{dish.soldOut ? "下次" : menuReadOnly ? "看看" : "想吃"}<b>＋</b></button>}</div></div>
-                  </article>;
-                })}
-              </div>
-            </section>}
-            {viewportKind !== "desktop" && <div className="mobile-menu-browser">
-              <nav className="mobile-category-rail" aria-label="手机端菜品大类">
-                {mobileMenuGroups.map((group) => <button type="button" key={group.name} className={activeMobileCategory === group.name ? "active" : ""} aria-current={activeMobileCategory === group.name ? "true" : undefined} onClick={() => selectMobileMenuCategory(group.name)}><span>{managedCategoryEmoji[group.name] || categoryEmoji[group.name] || "•"}</span><b>{group.name}</b><small>{group.dishes.length}</small></button>)}
-              </nav>
-              <div className="mobile-menu-groups">
-                {isMenuFiltering && mobileMenuGroups.length === 0 && <div className="menu-empty-filter"><p>没有找到符合条件的菜品</p><button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); }}>查看全部菜品</button></div>}
-                {mobileMenuGroups.map((group) => <section className="mobile-menu-group" key={group.name} ref={(node) => { mobileMenuSectionRefs.current[group.name] = node; }} data-menu-category={group.name}>
-                  <header><div><span>MENU CATEGORY</span><h3>{group.name}</h3></div><small>{group.dishes.length} 道</small></header>
-                  <div>{group.dishes.map((dish) => {
-                    const quantity = cart[dish.id] || 0;
-                    return <article className={`${quantity ? "mobile-dish-row selected" : "mobile-dish-row"}${dish.soldOut ? " sold-out" : ""}`} key={`${group.name}-${dish.id}`}>
-                      <div className={`mobile-dish-photo tone-${dish.tone}`}>{dish.imageUrl ? <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}><img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} /><span className="dish-image-zoom" aria-hidden="true">⌕</span></button> : <span>{dish.emoji}</span>}{(dish.featured || dish.soldOut) && <b>{dish.soldOut ? "售罄" : "推荐"}</b>}</div>
-                      <div className="mobile-dish-copy"><h4>{dish.name}</h4><p>{dish.slogan || dish.description}</p><small>{dish.category}</small>{renderSharedDishSelections(dish.id)}</div>
-                      <div className="mobile-dish-control">{quantity > 0 ? <div aria-label={`${dish.name}已选 ${quantity} 份`}><button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button><strong>{quantity}</strong><button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button></div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>{dish.soldOut ? "下次" : menuReadOnly ? "看看" : "想吃"}<b>＋</b></button>}</div>
-                    </article>;
-                  })}</div>
-                </section>)}
-              </div>
-            </div>}
-            {viewportKind !== "mobile" && <div className="dish-grid" ref={dishGridRef}>
-              {!allDishes.length && <p role="status">{menuLoadState === "loading" ? "正在加载菜单…" : menuLoadState === "error" ? "菜单暂时无法加载，请刷新重试。" : "主厨暂时没有上架菜品，稍后再来看看。"}</p>}
-              {allDishes.length > 0 && filteredDishes.length === 0 && <div className="menu-empty-filter"><p>没有找到符合条件的菜品</p><button type="button" onClick={() => { setMenuSearchQuery(""); setMenuDietaryFilter(""); setActiveCategory("全部"); }}>查看全部菜品</button></div>}
-              {filteredDishes.map((dish, index) => {
-                const quantity = cart[dish.id] || 0;
-                return (
-                  <article className={`${quantity ? "dish-card selected" : "dish-card"}${dish.soldOut ? " sold-out" : ""}`} key={dish.id}>
-                    <div className={`dish-art tone-${dish.tone}`}>
-                      {dish.imageUrl ? <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}><img className="dish-photo" loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} src={dishThumbnailUrl(dish.imageUrl)} alt={dish.name} /><span className="dish-image-zoom" aria-hidden="true">⌕</span></button> : <span>{dish.emoji}</span>}
-                      <small>{dish.category}</small>
-                      {(dish.soldOut || dish.featured || dish.tag) && <b className="dish-art-tag">{dish.soldOut ? "今天售罄" : dish.featured ? "阿德推荐" : dish.tag}</b>}
-                    </div>
-                    <div className="dish-body">
-                      <div className="dish-title"><h3>{dish.name}</h3></div>
-                      <div className="dish-quip">{dish.slogan || ["这道很适合一起分享", "今天吃点认真做的", "一口下去，很有家的感觉"][index % 3]}</div>
-                      <p>{dish.description}</p>{renderSharedDishSelections(dish.id)}
-                      {cleanGuestDietaryTags(dish.dietary).length > 0 && <div className="dish-safety-tags">{cleanGuestDietaryTags(dish.dietary).slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}</div>}
-                      <div className={quantity ? "quantity-control has-quantity" : "quantity-control"}>
-                        {quantity > 0 ? <div className="quantity-stepper" aria-label={`${dish.name}已选 ${quantity} 份`}>
-                          <button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}><span className="control-mark minus" aria-hidden="true" /></button>
-                          <strong><small>已选</small>{quantity} 份</strong>
-                          <button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}><span className="control-mark plus" aria-hidden="true" /></button>
-                        </div> : <button type="button" disabled={dish.soldOut || menuSelectionDisabled} className="add" onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>{dish.soldOut ? <span>今日售罄</span> : menuReadOnly ? <span>今日仅浏览</span> : <><span>想吃这道</span><b className="plus-mark" aria-hidden="true" /></>}</button>}
+
+              <div className="v2-category-groups">
+                {categorizedMenuGroups.map((group) => {
+                  const isCollapsed = activeCategory === "全部" && Boolean(collapsedMenuCategories[group.name]);
+                  return (
+                    <div className="v2-category-group" key={group.name}>
+                      <div className="v2-category-group-head">
+                        <h3>
+                          {managedCategoryEmoji[group.name] || categoryEmoji[group.name] || ""} {group.name}
+                          <small> ({group.dishes.length})</small>
+                        </h3>
+                        {activeCategory === "全部" && (
+                          <button type="button" onClick={() => toggleMenuCategoryCollapse(group.name)}>
+                            {isCollapsed ? "展开 ↓" : "收起 ↑"}
+                          </button>
+                        )}
                       </div>
+                      {!isCollapsed && (
+                        <div className="v2-dish-grid">
+                          {group.dishes.map((dish) => {
+                            const quantity = cart[dish.id] || 0;
+                            const tags = cleanGuestDietaryTags(dish.dietary).slice(0, 3);
+                            return (
+                              <article className={`v2-dish-card${quantity ? " selected" : ""}${dish.soldOut ? " sold-out" : ""}`} key={`${group.name}-${dish.id}`}>
+                                <div className={`v2-dish-thumb tone-${dish.tone}`}>
+                                  {dish.imageUrl ? (
+                                    <button type="button" className="dish-image-trigger" onClick={(event) => openDishLightbox(dish, event.currentTarget)} aria-label={`查看${dish.name}大图`}>
+                                      <img src={dishThumbnailUrl(dish.imageUrl)} loading="lazy" decoding="async" style={dishImageStyle(dish.imagePosition)} alt={dish.name} />
+                                      <span className="dish-image-zoom" aria-hidden="true">⌕</span>
+                                    </button>
+                                  ) : <span className="v2-emoji-placeholder">{dish.emoji}</span>}
+                                  {(dish.soldOut || dish.featured) && (
+                                    <b className="v2-thumb-badge">{dish.soldOut ? "售罄" : "推荐"}</b>
+                                  )}
+                                </div>
+                                <div className="v2-dish-info">
+                                  <h4>{dish.name}</h4>
+                                  <p>{dish.slogan || dish.description}</p>
+                                  {renderSharedDishSelections(dish.id)}
+                                  <div className="v2-dish-foot">
+                                    <div className="v2-dish-tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+                                    {quantity > 0 ? (
+                                      <div className="v2-stepper compact" aria-label={`${dish.name}已选 ${quantity} 份`}>
+                                        <button type="button" onClick={() => updateQuantity(dish.id, -1)} aria-label={`减少${dish.name}`}>−</button>
+                                        <strong>{quantity}</strong>
+                                        <button type="button" onClick={() => updateQuantity(dish.id, 1)} aria-label={`增加${dish.name}`}>＋</button>
+                                      </div>
+                                    ) : (
+                                      <button type="button" className="v2-add-btn compact" disabled={dish.soldOut || menuSelectionDisabled} onClick={() => updateQuantity(dish.id, 1)} aria-label={`添加${dish.name}`}>
+                                        {dish.soldOut ? "售罄" : menuReadOnly ? "看" : "＋"}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </article>
-                );
-              })}
-            </div>}
+                  );
+                })}
+              </div>
+            </section>
+
             {!inviteLoading && initialInviteToken && !activeInvite && <div className="invite-loading"><strong>这份邀请暂时不能点菜</strong><p>可能饭局已经结束，可以问问阿德下一顿什么时候开席。</p></div>}
-          </section>
-
-          <section className="chef-story" id="meet-chef" aria-label="认识今晚的主厨">
-            <div className="chef-story-copy"><span>MEET YOUR CHEF</span><h2>菜慢慢挑，<br />心意已经开火。</h2><p>这不是餐厅的制式菜单，而是一顿专门留给朋友的饭。你负责挑喜欢的，我负责把每一道认真做好。</p><Image className="chef-signature" src="/ade-signature.png" width={960} height={320} alt="阿德，Adecho.Kwok 手写签名" /></div>
-            <div className="chef-story-visual">
-              <Image className="chef-story-photo" src="/chef-interview-light.png" width={2048} height={1148} alt="阿德主厨在明亮厨房里的个人肖像" />
-              <div className="chef-story-caption"><small>ADE&apos;S PRIVATE KITCHEN</small><strong>今晚，阿德掌勺。</strong></div>
-            </div>
-          </section>
-
-          <section className="promise-strip promise-editorial">
-            <div className="promise-heading"><span>主厨保证书</span><h2>放心点，<br />我认真做。</h2><p>一顿好饭不必隆重，<br />但每一道都要有诚意。</p></div>
-            <div className="promise-card">
-              <span>01</span>
-              <div className="promise-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 10h14l-1.5 9h-11z" /><path d="M8.5 10L10 5h4l1.5 5" /><path d="M9.5 14.5v1.5M14.5 14.5v1.5" /></svg>
-              </div>
-              <strong>见单采买</strong>
-              <p>收到你的菜单再去市场，新鲜这件事不打折。</p>
-            </div>
-            <div className="promise-card playful">
-              <span>02</span>
-              <div className="promise-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 13h14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" /><path d="M18 13l3-1.5" /><path d="M9 9c0-1.2.8-1.8.8-3M13 9c0-1.2.8-1.8.8-3" /></svg>
-              </div>
-              <strong>现烹现出</strong>
-              <p>不做预制，每一道都带着刚出锅的烟火气。</p>
-            </div>
-            <div className="promise-card">
-              <span>03</span>
-              <div className="promise-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4h8l-1 6a3 3 0 0 1-6 0z" /><path d="M12 13v6M9 19h6" /></svg>
-              </div>
-              <strong>尽兴就好</strong>
-              <p>吃饱喝足再慢慢聊天，剩下的碗筷留给我。</p>
-            </div>
-          </section>
+          </div>
 
           {kitchenOpen && (isSharedInvite ? (sharedAggregatePortionCount > 0 || Object.keys(cart).length > 0) : Object.keys(cart).length > 0) && (
             <button className="floating-cart" onClick={() => setCartOpen(true)}>
               <span className="cart-icon">{isSharedInvite ? sharedAggregatePortionCount : cartCount}</span><span><small>{activeInvite?.mode === "shared" ? "这桌正在一起选" : "这顿有着落了"}</small><strong>{activeInvite?.mode === "shared" ? `${sharedAggregateItems.length} 道菜 · 共 ${sharedAggregatePortionCount} 份` : `${cartItems.length} 道菜 · 共 ${cartCount} 份`}</strong></span><b>{isSharedInvite ? "查看全桌已选" : "去确认菜单"} <i>→</i></b>
             </button>
           )}
-        </>
+        </div>
+        )
       ) : (
         <section className="chef-page">
           <div className="chef-heading">
