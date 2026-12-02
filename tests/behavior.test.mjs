@@ -354,11 +354,19 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal(paged.data.hasMore, preview.data.total > 2);
     assert.equal(paged.data.nextOffset, preview.data.total > 2 ? 2 : null);
     const sample = preview.data.items[0];
-    const applied = await api("/api/recipe-tags", { action: "apply", updates: [{ id: sample.id, dietary: ["可素食", "不辣", "无麸质（若确认酱油）"] }] }, true);
+    const applied = await api("/api/recipe-tags", { action: "apply", updates: [{ id: sample.id, dietary: ["可素食", "不辣", "五花肉（红烧）"] }] }, true);
     assert.equal(applied.status, 200);
     assert.equal(applied.data.updated, 1);
     const refreshed = (await api("/api/dishes", undefined, true)).data.dishes.find((d) => d.id === sample.id);
-    assert.deepEqual(refreshed.dietary, ["不辣", "素食", "无麸质"]);
+    assert.deepEqual(refreshed.dietary, ["不辣", "含猪肉"]);
+    const mapoForm = new FormData();
+    mapoForm.set("text", "一、食材清单\n主料 豆腐 400g\n肉臊 牛肉末 100g\n核心调料 郫县豆瓣酱 30g\n二、处理豆腐\n1. 豆腐切成小块。\n2 高汤中加入0.5g盐小火煨10分钟。\n处理花椒：大红袍花椒小火焙至出油磨碎。\n五、收尾出锅\n1. 加入蒜苗段翻炒至断生。");
+    const imported = await fetch(base + "/api/recipe-import", { method: "POST", headers: { cookie }, body: mapoForm });
+    assert.equal(imported.status, 200);
+    const importedData = await imported.json();
+    assert.ok(importedData.draft.steps.length >= 4);
+    assert.ok(importedData.draft.dietary.includes("含牛羊"));
+    assert.ok(!importedData.draft.dietary.includes("含猪肉"));
   });
   await t.test("unchanged order lists return a conditional 304 and invalidate on read receipts or archive", async () => {
     const first = await fetch(base + "/api/orders", { headers: { cookie } }); assert.equal(first.status, 200);

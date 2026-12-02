@@ -27,7 +27,7 @@ type PreviewResponse = {
 };
 
 const SPICE_TAGS = new Set<StandardDietaryTag>(["不辣", "微辣", "香辣"]);
-const PREVIEW_BATCH_SIZE = 15;
+const PREVIEW_BATCH_SIZE = 10;
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
@@ -132,8 +132,8 @@ export function DietaryTagNormalizer({
         if (SPICE_TAGS.has(tag)) {
           SPICE_TAGS.forEach((spice) => next.delete(spice));
         }
-        if (tag === "海鲜" || tag === "含牛羊") next.delete("素食");
-        if (tag === "素食") { next.delete("海鲜"); next.delete("含牛羊"); }
+        if (tag === "海鲜" || tag === "含猪肉" || tag === "含牛羊") next.delete("素食");
+        if (tag === "素食") { next.delete("海鲜"); next.delete("含猪肉"); next.delete("含牛羊"); }
         next.add(tag);
       }
       const ordered = STANDARD_DIETARY_TAGS.filter((candidate) => next.has(candidate));

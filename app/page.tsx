@@ -1935,7 +1935,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       const data = await response.json() as { draft?: RecipeDraft; mode?: string; model?: string; error?: string };
       if (!response.ok || !data.draft) throw new Error(data.error || "菜谱识别失败");
       setRecipeDraft(data.draft);
-      setRecipeEngine(data.model || "Qwen3-VL-Plus");
+      setRecipeEngine(data.model || "通义千问");
       fillDishForm(data.draft);
       const summary = `${data.draft.ingredients.length} 种食材、${data.draft.steps.length} 个步骤`;
       setNotice(data.mode === "text-fallback" ? `已用文字模式拆解 ${summary}，请校对` : `识别完成：${summary}`);
@@ -2888,8 +2888,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               <section className="smart-import panel" aria-labelledby="smart-import-title">
                 <div className="smart-import-heading">
                   <div className="smart-import-icon" aria-hidden="true">识</div>
-                  <div><span>QWEN VISION RECIPE</span><h2 id="smart-import-title">智能菜谱录入 · 截图版</h2><p>通义千问读取书页、截图和步骤照片，整理成可以直接保存的完整做法。</p></div>
-                  <em>Qwen3-VL-Plus</em>
+                  <div><span>QWEN VISION RECIPE</span><h2 id="smart-import-title">智能菜谱录入 · 截图版</h2><p>通义千问读取书页、截图、步骤照片或零散文字，自动推理整理并直接填入下方菜谱栏。</p></div>
                 </div>
                 <div className="smart-import-body">
                   <div className="smart-import-grid">
@@ -2907,7 +2906,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                     <button type="button" onClick={analyzeRecipe} disabled={recipeImporting}>{recipeImporting ? "通义千问正在读图…" : "分析截图并生成菜谱"}<span>→</span></button>
                   </div>
                   <div className="recipe-preferences"><label><span>让它学会我的做菜习惯</span><textarea value={recipePreferences} onChange={(event) => setRecipePreferences(event.target.value)} placeholder="例如：默认少油少盐；香菜单独放；家里常用生抽而不是味极鲜；一勺按 15ml 计算。" /></label><button type="button" onClick={saveRecipePreferences}>保存习惯</button></div>
-                  {recipeDraft && <div className="import-result" role="status"><div className="import-result-head"><div><strong>✓ 已生成“{recipeDraft.name}”完整草稿</strong><span>{recipeDraft.ingredients.length} 种食材 · {recipeDraft.steps.length} 个步骤 · {recipeDraft.difficulty} · {recipeEngine}</span></div>{recipeDraft.recipeSummary && <p>{recipeDraft.recipeSummary}</p>}</div><div className="recipe-generated-copy"><span>点菜口号</span><strong>{recipeDraft.slogan || "等待生成"}</strong><p>{recipeDraft.description || "等待生成菜品介绍"}</p></div><div className="recipe-draft-preview"><section><b>识别出的用料</b><div>{recipeDraft.ingredients.map((item) => <span key={`${item.name}-${item.unit}`}>{item.name} {item.amount}{item.unit}</span>)}</div></section><section><b>识别出的做法</b><ol>{recipeDraft.steps.map((step, index) => <li key={`${index}-${step}`}>{step}</li>)}</ol></section></div>{Boolean(recipeDraft.confidenceNotes.length || recipeDraft.missingChecks?.length) && <p className="recipe-check-note">请核对：{[...recipeDraft.confidenceNotes, ...(recipeDraft.missingChecks || [])].join("；")}</p>}{Boolean(recipeDraft.substitutions?.length) && <div className="substitution-chips">{recipeDraft.substitutions!.map((item) => <span key={item.ingredient}>{item.ingredient} 可换 {item.alternatives.join(" / ")}</span>)}</div>}</div>}
+                  {recipeDraft && <div className="import-result import-result-compact" role="status"><div className="import-result-head"><div><strong>✓ 已自动填入下方菜谱栏：“{recipeDraft.name}”</strong><span>{recipeDraft.ingredients.length} 种食材 · {recipeDraft.steps.length} 个步骤 · {recipeDraft.difficulty} · {recipeEngine}</span></div><button type="button" className="quiet" onClick={() => dishFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>前往下方编辑 ↓</button></div>{Boolean(recipeDraft.confidenceNotes.length || recipeDraft.missingChecks?.length) && <p className="recipe-check-note">请核对：{[...recipeDraft.confidenceNotes, ...(recipeDraft.missingChecks || [])].join("；")}</p>}{Boolean(recipeDraft.substitutions?.length) && <div className="substitution-chips">{recipeDraft.substitutions!.map((item) => <span key={item.ingredient}>{item.ingredient} 可换 {item.alternatives.join(" / ")}</span>)}</div>}</div>}
                 </div>
               </section>
 
@@ -3003,7 +3002,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                   </div>
                   <input name="substitutions" type="hidden" />
                   <fieldset className="dish-status-fieldset"><legend>菜单状态</legend><div><label><input name="available" type="checkbox" defaultChecked /><span>本期可做</span></label><label><input name="featured" type="checkbox" /><span>主厨推荐</span></label><label><input name="soldOut" type="checkbox" /><span>暂时售罄</span></label></div><small>推荐和售罄会显示在朋友端；归档请在上方菜谱库的“状态与归档”中操作。</small></fieldset>
-                  <div className="field-grid tag-field-grid"><label><span>适合季节</span><input name="seasons" maxLength={120} placeholder="春季、夏季、秋冬" /></label><label><span>适合场景</span><input name="occasions" maxLength={120} placeholder="二人晚餐、朋友聚会、生日" /></label><label><span>饮食与过敏提示</span><input name="dietary" maxLength={160} placeholder="含花生、含乳制品、可做素食" /></label></div>
+                  <div className="field-grid tag-field-grid"><label><span>适合季节</span><input name="seasons" maxLength={120} placeholder="春季、夏季、秋冬" /></label><label><span>适合场景</span><input name="occasions" maxLength={120} placeholder="二人晚餐、朋友聚会、生日" /></label><label><span>饮食与过敏提示</span><input name="dietary" maxLength={160} placeholder="不辣、海鲜、含猪肉、含牛羊、素食、低脂、含酒" /></label></div>
                   <div className="ai-copy-field wide-field"><label><span>菜品介绍</span><textarea name="description" maxLength={180} placeholder="简单介绍这道菜的味道、口感和特色…" /></label><button type="button" onClick={() => regenerateDishCopy("description")} disabled={copyGenerating !== null}>{copyGenerating === "description" ? "千问生成中…" : "千问再生成"}</button></div>
                   <div className="ai-copy-field wide-field"><label><span>点菜端 slogan</span><input name="slogan" maxLength={60} placeholder="例如：大人小孩都很难拒绝" /><small>显示在朋友点菜页菜名下方，可以随时改成自己的语气。</small></label><button type="button" onClick={() => regenerateDishCopy("slogan")} disabled={copyGenerating !== null}>{copyGenerating === "slogan" ? "千问生成中…" : "千问再生成"}</button></div>
                   <label className="wide-field"><span>菜谱要点</span><textarea name="recipeSummary" maxLength={240} placeholder="例如：先煎香再焖，最后大火收汁到能挂在食材表面。" /></label>

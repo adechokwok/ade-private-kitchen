@@ -9,6 +9,7 @@ import {
   STANDARD_DIETARY_TAGS,
   inferDietaryTagsFromRecipe,
   normalizeDietaryTags,
+  refineDietaryTagsWithRecipe,
   type StandardDietaryTag,
 } from "../../dietary-tags";
 
@@ -65,23 +66,23 @@ async function tagBatchWithAi(batch: DishForTagging[], apiKey: string, model: st
     name: dish.name,
     category: dish.category,
     flavor: dish.flavor,
-    ingredients: dish.ingredients.map((item) => item.name).filter(Boolean).slice(0, 16),
+    ingredients: dish.ingredients.map((item) => item.name).filter(Boolean).slice(0, 20),
     description: dish.description.slice(0, 60),
   }));
 
-  const systemPrompt = `你是“阿德小厨房”的菜品标签整理专家。你必须严格从以下 9 个固定标准标签中选择，禁止创造任何新标签或附带括号解释：
+  const systemPrompt = `你是“阿德小厨房”的菜品标签整理专家。你必须严格依据每道菜自己的菜名和食材列表，从以下 9 个固定标准标签中选择，严禁创造新标签、严禁附带括号解释、严禁凭空猜测或把其他菜的标签串到当前菜：
 ${STANDARD_DIETARY_TAGS.join("、")}
 
-规则：
-1. 辣度三选一（必须且只能选一个）：不辣、微辣、香辣。
-2. 海鲜：含鱼、虾、蟹、贝、鱿鱼等水产海鲜时打“海鲜”。
-3. 含牛羊：含牛肉、牛腩、牛肋、肥牛、牛油、羊肉、羊排等牛羊食材时打“含牛羊”。
-4. 素食：不含任何肉类、禽类、海鲜水产（也不含荤油/蚝油/肉汤）时打“素食”；不可与“海鲜”或“含牛羊”同选。
-5. 低脂：清蒸、白灼、凉拌、低油蔬菜、鸡胸/低脂水产等轻负担菜品打“低脂”；红烧肉、油炸、重油重糖等不打。
-6. 无麸质：仅当不含面粉、面条、小麦制品、普通酱油/生抽/老抽/蚝油/豆瓣酱/啤酒等含麸质配料时才打“无麸质”。
-7. 含酒：食材或做法中明确使用料酒、黄酒、花雕、啤酒、红酒、白酒、米酒等含酒精调料时打“含酒”。
+严格规则：
+1. 辣度三选一（每道菜必须且只能选一个）：不辣、微辣、香辣。
+2. 海鲜：只有菜名或食材中明确出现鱼、虾、蟹、贝、鱿鱼、生蚝、海参等水产海鲜主料时才打“海鲜”（仅用蚝油调味或“鱼香肉丝”不算海鲜）。
+3. 含猪肉：只有菜名或食材中明确出现猪肉及猪部位/猪制品（如猪肉、五花肉、排骨、猪里脊、梅花肉、猪蹄、肥肠、猪油、腊肉、培根、火腿、香肠，或未注明牛羊鸡的普通肉末/肉丝/肉片）时才打“含猪肉”；纯牛羊/纯鸡鸭/纯海鲜/纯素菜严禁打“含猪肉”。
+4. 含牛羊：只有菜名或食材中明确出现“牛”或“羊”字样的食材（如牛肉、牛腩、牛肉末、牛排、肥牛、羊肉、羊排、羊腿等）时才打“含牛羊”；猪肉/五花肉/排骨/普通肉末严禁打“含牛羊”！
+5. 素食：不含任何猪/牛/羊/禽（鸡鸭鹅）/水产海鲜，也不含荤油、肉汤、蚝油时才打“素食”；不可与“海鲜”、“含猪肉”、“含牛羊”同选。
+6. 低脂：清蒸、白灼、凉拌、低油蔬菜、鸡胸/低脂鱼虾等轻负担菜品打“低脂”；红烧肉、五花肉、油炸、重油重糖、肥肠、猪蹄等严禁打“低脂”。
+7. 含酒：食材中明确使用料酒、黄酒、花雕、啤酒、红酒、白酒、米酒、醪糟等含酒精调料时打“含酒”。
 
-只返回 JSON 对象：{"results":[{"id":"菜品id","tags":["不辣","海鲜"]}]}`;
+只返回 JSON 对象：{"results":[{"id":"菜品id","tags":["不辣","含猪肉"]}]}`;
 
   const response = await fetch(`${baseUrl()}/chat/completions`, {
     method: "POST",
@@ -90,10 +91,10 @@ ${STANDARD_DIETARY_TAGS.join("、")}
       model,
       messages: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: `请为以下 ${compactDishes.length} 道菜打标并规范化：\n${JSON.stringify(compactDishes)}` },
+        { role: "user", content: `请逐道核对食材，严格为以下 ${compactDishes.length} 道菜打标：\n${JSON.stringify(compactDishes)}` },
       ],
       response_format: { type: "json_object" },
-      temperature: 0.15,
+      temperature: 0.1,
       max_tokens: 1800,
       enable_thinking: false,
     }),
@@ -151,7 +152,7 @@ export async function POST(request: Request) {
 
       const rawOffset = typeof payload.offset === "number" && Number.isFinite(payload.offset) ? Math.max(0, Math.floor(payload.offset)) : 0;
       const hasLimit = typeof payload.limit === "number" && Number.isFinite(payload.limit) && payload.limit > 0;
-      const effectiveLimit = hasLimit ? Math.min(30, Math.max(1, Math.floor(payload.limit as number))) : allDishes.length;
+      const effectiveLimit = hasLimit ? Math.min(20, Math.max(1, Math.floor(payload.limit as number))) : allDishes.length;
       const slice = allDishes.slice(rawOffset, rawOffset + effectiveLimit);
       const nextOffset = rawOffset + slice.length < allDishes.length ? rawOffset + slice.length : null;
 
@@ -163,7 +164,7 @@ export async function POST(request: Request) {
 
       if (apiKey && slice.length) {
         try {
-          const batchSize = 15;
+          const batchSize = 10;
           for (let offset = 0; offset < slice.length; offset += batchSize) {
             const batch = slice.slice(offset, offset + batchSize);
             const batchMap = await tagBatchWithAi(batch, apiKey, model);
@@ -177,7 +178,10 @@ export async function POST(request: Request) {
       }
 
       const items = slice.map((dish) => {
-        const suggestedTags = aiResults.get(dish.id) || inferDietaryTagsFromRecipe(dish);
+        const aiTags = aiResults.get(dish.id);
+        const suggestedTags = aiTags
+          ? refineDietaryTagsWithRecipe(aiTags, dish)
+          : inferDietaryTagsFromRecipe(dish);
         const changed = JSON.stringify(dish.currentTags) !== JSON.stringify(suggestedTags);
         return {
           id: dish.id,
