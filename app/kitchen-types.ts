@@ -80,6 +80,12 @@ export type BulkRecipePreview = {
   fileName: string;
 };
 export type BulkRecipeResult = { total: number; inserted: number; updated: number; totalDishes: number; backupFile: string };
+export type SharedSummary = {
+  guests: Array<{ id: string; displayName: string }>;
+  selections: Array<{ guestId: string; displayName: string; items: OrderItem[] }>;
+  aggregate: OrderItem[];
+  orderToken: string;
+};
 export type DinnerInvite = {
   id: string;
   token: string;
@@ -91,6 +97,7 @@ export type DinnerInvite = {
   recommendedDishIds: string[];
   mode: "single" | "shared";
   sharedOrderId?: string;
+  sharedSummary?: SharedSummary;
   active: boolean;
   createdAt: string;
 };
@@ -102,6 +109,7 @@ export type SharedDinner = {
   guestToken: string;
   guestId: string;
   orderToken: string;
+  isChef?: boolean;
 };
 export type DinnerJournal = {
   id: string;

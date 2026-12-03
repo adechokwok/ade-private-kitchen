@@ -12,6 +12,37 @@ const afterOrderUpdates = (order: { statusUpdatedAt: string; dishesUpdatedAt: st
   const latest = Math.max(0, ...[order.statusUpdatedAt, order.dishesUpdatedAt, order.publishedMenuUpdatedAt].map((value) => Date.parse(value) || 0));
   return new Date(Math.max(Date.now(), latest + 1)).toISOString();
 };
+const chefGuestTokenFor = (inviteId: string) => `chef-${inviteId}`;
+
+function buildSharedSnapshot(
+  db: ReturnType<typeof getDb>,
+  invite: { id: string; sharedOrderId: string },
+  guestToken: string,
+  isChef: boolean,
+) {
+  const guests = db.select().from(dinnerInviteGuests).where(eq(dinnerInviteGuests.inviteId, invite.id)).all();
+  const selectionRows = db.select().from(dinnerInviteSelections).where(eq(dinnerInviteSelections.inviteId, invite.id)).all();
+  const selections = guests.map((guest) => ({
+    guestId: guest.id,
+    displayName: guest.displayName,
+    items: selectionRows.filter((item) => item.guestId === guest.id && item.quantity > 0).map((item) => ({ dishId: item.dishId, quantity: item.quantity })),
+  }));
+  const aggregate = new Map<string, number>();
+  selectionRows.forEach((item) => { if (item.quantity > 0) aggregate.set(item.dishId, (aggregate.get(item.dishId) || 0) + item.quantity); });
+  const orderToken = invite.sharedOrderId
+    ? db.select({ guestToken: orders.guestToken }).from(orders).where(eq(orders.id, invite.sharedOrderId)).get()?.guestToken || ""
+    : "";
+  return {
+    mode: "shared" as const,
+    guests: guests.map((guest) => ({ id: guest.id, displayName: guest.displayName })),
+    selections,
+    aggregate: Array.from(aggregate, ([dishId, quantity]) => ({ dishId, quantity })),
+    guestToken,
+    guestId: guests.find((guest) => guest.guestToken === guestToken)?.id || "",
+    orderToken,
+    isChef,
+  };
+}
 
 export async function GET(_request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
@@ -42,20 +73,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   const response: Record<string, unknown> = { invite: { ...invite, dishIds: ids, recommendedDishIds, active: true }, dishes, journal, categories };
   if (invite.mode === "shared") {
     const guestToken = new URL(_request.url).searchParams.get("guestToken") || "";
-    const guests = await getDb().select().from(dinnerInviteGuests).where(eq(dinnerInviteGuests.inviteId, invite.id));
-    const selectionRows = await getDb().select().from(dinnerInviteSelections).where(eq(dinnerInviteSelections.inviteId, invite.id));
-    const selections = guests.map((guest) => ({ guestId: guest.id, displayName: guest.displayName, items: selectionRows.filter((item) => item.guestId === guest.id && item.quantity > 0).map((item) => ({ dishId: item.dishId, quantity: item.quantity })) }));
-    const aggregate = new Map<string, number>();
-    selectionRows.forEach((item) => { if (item.quantity > 0) aggregate.set(item.dishId, (aggregate.get(item.dishId) || 0) + item.quantity); });
-    response.shared = {
-      mode: "shared",
-      guests: guests.map((guest) => ({ id: guest.id, displayName: guest.displayName })),
-      selections,
-      aggregate: Array.from(aggregate, ([dishId, quantity]) => ({ dishId, quantity })),
-      guestToken,
-      guestId: guests.find((guest) => guest.guestToken === guestToken)?.id || "",
-      orderToken: invite.sharedOrderId ? (await getDb().select({ guestToken: orders.guestToken }).from(orders).where(eq(orders.id, invite.sharedOrderId)).limit(1))[0]?.guestToken || "" : "",
-    };
+    response.shared = buildSharedSnapshot(getDb(), invite, guestToken, isChefRequest(_request));
   }
   const etag = `W/\"invite-${createHash("sha256").update(JSON.stringify(response)).digest("base64url").slice(0, 24)}\"`;
   if (_request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
@@ -77,11 +95,83 @@ async function handlePOST(request: Request, context: { params: Promise<{ token: 
       const existing = invite.sharedOrderId ? db.select().from(orders).where(eq(orders.id, invite.sharedOrderId)).get() : undefined;
       if (invite.sharedOrderId && (!existing || existing.archivedAt || ["done", "cancelled"].includes(existing.status))) return Response.json({ error: "这场饭局已结束，不能再加菜" }, { status: 409 });
       const action = typeof payload.action === "string" ? payload.action : "join";
-      if (!["join", "set-selection", "submit"].includes(action)) return Response.json({ error: "无效的操作" }, { status: 400 });
-      const chefSubmitting = action === "submit" && isChefRequest(request);
+      if (!["join", "set-selection", "submit", "chef-set-dish-total", "chef-set-guest-selection"].includes(action)) return Response.json({ error: "无效的操作" }, { status: 400 });
+      const isChef = isChefRequest(request);
+      const isChefEdit = action === "chef-set-dish-total" || action === "chef-set-guest-selection";
+      if (isChefEdit && !isChef) return Response.json({ error: "只有主厨可以调整全桌菜单" }, { status: 401 });
+      const chefSubmitting = action === "submit" && isChef;
       const kitchen = db.select().from(appSettings).where(eq(appSettings.key, "kitchen_open_v1")).get();
-      if (action !== "join" && kitchen?.value === "closed") return Response.json({ error: "阿德今天休息，等绿灯亮起再来点菜吧" }, { status: 409 });
+      if (action !== "join" && !isChefEdit && kitchen?.value === "closed") return Response.json({ error: "阿德今天休息，等绿灯亮起再来点菜吧" }, { status: 409 });
       let guestToken = typeof payload.guestToken === "string" ? payload.guestToken : "";
+
+      if (action === "chef-set-dish-total") {
+        const dishId = typeof payload.dishId === "string" ? payload.dishId : "";
+        const quantity = payload.quantity;
+        if (!dishId || typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > 20) {
+          return Response.json({ error: "菜品数量需为 0–20 份" }, { status: 400 });
+        }
+        const existingRows = db.select().from(dinnerInviteSelections).where(and(eq(dinnerInviteSelections.inviteId, invite.id), eq(dinnerInviteSelections.dishId, dishId))).all();
+        const currentTotal = existingRows.reduce((sum, row) => sum + Math.max(0, row.quantity), 0);
+        const chefToken = chefGuestTokenFor(invite.id);
+        let chefGuest = db.select().from(dinnerInviteGuests).where(and(eq(dinnerInviteGuests.inviteId, invite.id), eq(dinnerInviteGuests.guestToken, chefToken))).get();
+
+        if (quantity === 0) {
+          db.delete(dinnerInviteSelections).where(and(eq(dinnerInviteSelections.inviteId, invite.id), eq(dinnerInviteSelections.dishId, dishId))).run();
+        } else if (quantity > currentTotal) {
+          const dish = db.select().from(customDishes).where(eq(customDishes.id, dishId)).get();
+          if (!dish?.active || !dish.available || dish.soldOut) return Response.json({ error: "这道菜现在暂时不能点，请移除后重试" }, { status: 409 });
+          if (!chefGuest) {
+            chefGuest = db.insert(dinnerInviteGuests).values({ id: crypto.randomUUID(), inviteId: invite.id, guestToken: chefToken, displayName: "主厨阿德" }).returning().get();
+          }
+          const chefRow = existingRows.find((row) => row.guestId === chefGuest!.id);
+          const nextChefQty = (chefRow?.quantity || 0) + (quantity - currentTotal);
+          db.insert(dinnerInviteSelections)
+            .values({ id: crypto.randomUUID(), inviteId: invite.id, guestId: chefGuest.id, dishId, quantity: nextChefQty })
+            .onConflictDoUpdate({ target: [dinnerInviteSelections.inviteId, dinnerInviteSelections.guestId, dinnerInviteSelections.dishId], set: { quantity: nextChefQty, updatedAt: new Date().toISOString() } })
+            .run();
+        } else if (quantity < currentTotal) {
+          let toReduce = currentTotal - quantity;
+          const orderedRows = [...existingRows].sort((a, b) => {
+            const aIsChef = chefGuest && a.guestId === chefGuest.id ? 0 : 1;
+            const bIsChef = chefGuest && b.guestId === chefGuest.id ? 0 : 1;
+            if (aIsChef !== bIsChef) return aIsChef - bIsChef;
+            return b.updatedAt.localeCompare(a.updatedAt);
+          });
+          for (const row of orderedRows) {
+            if (toReduce <= 0) break;
+            if (row.quantity <= toReduce) {
+              db.delete(dinnerInviteSelections).where(eq(dinnerInviteSelections.id, row.id)).run();
+              toReduce -= row.quantity;
+            } else {
+              db.update(dinnerInviteSelections).set({ quantity: row.quantity - toReduce, updatedAt: new Date().toISOString() }).where(eq(dinnerInviteSelections.id, row.id)).run();
+              toReduce = 0;
+            }
+          }
+        }
+        return Response.json({ ok: true, shared: buildSharedSnapshot(db, invite, guestToken, true) });
+      }
+
+      if (action === "chef-set-guest-selection") {
+        const targetGuestId = typeof payload.guestId === "string" ? payload.guestId : "";
+        const dishId = typeof payload.dishId === "string" ? payload.dishId : "";
+        const quantity = payload.quantity;
+        if (!targetGuestId || !dishId || typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > 10) {
+          return Response.json({ error: "菜品数量需为 0–10 份" }, { status: 400 });
+        }
+        const targetGuest = db.select().from(dinnerInviteGuests).where(and(eq(dinnerInviteGuests.inviteId, invite.id), eq(dinnerInviteGuests.id, targetGuestId))).get();
+        if (!targetGuest) return Response.json({ error: "未找到该位参与朋友" }, { status: 404 });
+        if (quantity === 0) {
+          db.delete(dinnerInviteSelections).where(and(eq(dinnerInviteSelections.inviteId, invite.id), eq(dinnerInviteSelections.guestId, targetGuest.id), eq(dinnerInviteSelections.dishId, dishId))).run();
+        } else {
+          const dish = db.select().from(customDishes).where(eq(customDishes.id, dishId)).get();
+          if (!dish?.active || !dish.available || dish.soldOut) return Response.json({ error: "这道菜现在暂时不能点，请移除后重试" }, { status: 409 });
+          db.insert(dinnerInviteSelections)
+            .values({ id: crypto.randomUUID(), inviteId: invite.id, guestId: targetGuest.id, dishId, quantity })
+            .onConflictDoUpdate({ target: [dinnerInviteSelections.inviteId, dinnerInviteSelections.guestId, dinnerInviteSelections.dishId], set: { quantity, updatedAt: new Date().toISOString() } })
+            .run();
+        }
+        return Response.json({ ok: true, shared: buildSharedSnapshot(db, invite, guestToken, true) });
+      }
       let guest = db.select().from(dinnerInviteGuests).where(and(eq(dinnerInviteGuests.inviteId, invite.id), eq(dinnerInviteGuests.guestToken, guestToken))).get();
       if (action === "submit" && !chefSubmitting && (!guest || !guest.displayName.trim() || guest.displayName.trim() === "朋友")) return Response.json({ error: "请先填写并确认自己的称呼，再提交这桌菜单" }, { status: 403 });
       if (!guest && action !== "join" && !chefSubmitting) return Response.json({ error: "请先加入这场饭局" }, { status: 409 });

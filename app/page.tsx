@@ -163,6 +163,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [invites, setInvites] = useState<DinnerInvite[]>([]);
   const [chefSubmitUnlocked, setChefSubmitUnlocked] = useState(false);
   const [sharedSubmitInviteId, setSharedSubmitInviteId] = useState("");
+  const [chefSharedAddDishId, setChefSharedAddDishId] = useState<Record<string, string>>({});
+  const [chefSharedBusy, setChefSharedBusy] = useState(false);
   const [journals, setJournals] = useState<DinnerJournal[]>([]);
   const [inviteDate, setInviteDate] = useState(() => kitchenDate());
   const cartRef = useRef<Cart>({});
@@ -422,9 +424,10 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const cartCount = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0);
   const menuReadOnly = mode === "menu" && !kitchenOpen;
   const isSharedInvite = activeInvite?.mode === "shared";
+  const isSharedChef = Boolean(isSharedInvite && sharedDinner?.isChef);
   const currentSharedGuest = sharedDinner?.guests.find((guest) => guest.id === sharedDinner.guestId);
-  const sharedNameRequired = isSharedInvite && (!currentSharedGuest?.displayName.trim() || currentSharedGuest.displayName.trim() === "朋友");
-  const menuSelectionDisabled = menuReadOnly || Boolean(initialInviteToken && (!activeInvite || inviteLoading));
+  const sharedNameRequired = isSharedInvite && !isSharedChef && (!currentSharedGuest?.displayName.trim() || currentSharedGuest.displayName.trim() === "朋友");
+  const menuSelectionDisabled = (!isSharedChef && menuReadOnly) || Boolean(initialInviteToken && (!activeInvite || inviteLoading));
   const brandedInvite = activeInvite && !isSharedInvite ? activeInvite : null;
   const cartItems = allDishes
     .filter((dish) => cart[dish.id])
@@ -506,7 +509,72 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     void selectionQueue.current.catch(error => { setSharedSyncState("error"); setNotice(error instanceof Error ? error.message : "选菜尚未同步，提交时会重试"); });
   };
 
+  const applyChefSharedSnapshot = (token: string, shared: SharedDinner, syncInviteId?: string) => {
+    if (activeInvite?.token === token) setSharedDinner(shared);
+    if (syncInviteId) {
+      setInvites((current) => current.map((item) => item.id === syncInviteId ? {
+        ...item,
+        sharedSummary: {
+          guests: shared.guests,
+          selections: shared.selections,
+          aggregate: shared.aggregate,
+          orderToken: shared.orderToken,
+        },
+      } : item));
+    }
+  };
+
+  const chefAdjustSharedDish = async (inviteToken: string, dishId: string, nextQuantity: number, syncInviteId?: string) => {
+    if (chefSharedBusy || submitting) return;
+    setChefSharedBusy(true);
+    setSharedSyncState("syncing");
+    try {
+      const response = await fetch(`/api/invites/${inviteToken}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "chef-set-dish-total", dishId, quantity: Math.max(0, Math.min(20, nextQuantity)) }),
+      });
+      const data = await response.json().catch(() => ({})) as { shared?: SharedDinner; error?: string };
+      if (!response.ok || !data.shared) throw new Error(data.error || "调整菜品失败，请重试");
+      applyChefSharedSnapshot(inviteToken, data.shared, syncInviteId);
+      setSharedSyncState("synced");
+    } catch (error) {
+      setSharedSyncState("error");
+      setNotice(error instanceof Error ? error.message : "调整菜品失败，请重试");
+    } finally {
+      setChefSharedBusy(false);
+    }
+  };
+
+  const chefRemoveSharedGuestDish = async (inviteToken: string, guestId: string, dishId: string, syncInviteId?: string) => {
+    if (chefSharedBusy || submitting) return;
+    setChefSharedBusy(true);
+    setSharedSyncState("syncing");
+    try {
+      const response = await fetch(`/api/invites/${inviteToken}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "chef-set-guest-selection", guestId, dishId, quantity: 0 }),
+      });
+      const data = await response.json().catch(() => ({})) as { shared?: SharedDinner; error?: string };
+      if (!response.ok || !data.shared) throw new Error(data.error || "移除菜品失败，请重试");
+      applyChefSharedSnapshot(inviteToken, data.shared, syncInviteId);
+      setSharedSyncState("synced");
+    } catch (error) {
+      setSharedSyncState("error");
+      setNotice(error instanceof Error ? error.message : "移除菜品失败，请重试");
+    } finally {
+      setChefSharedBusy(false);
+    }
+  };
+
   const updateQuantity = (dishId: string, change: number) => {
+    if (isSharedChef && activeInvite) {
+      if (submitting) { setNotice("正在提交中，请稍候"); return; }
+      const nextTotal = Math.min(20, Math.max(0, (sharedDishTotals.get(dishId) || 0) + change));
+      void chefAdjustSharedDish(activeInvite.token, dishId, nextTotal);
+      return;
+    }
     if (!kitchenOpen || submitting) { setNotice("当前暂不能修改选菜"); return; }
     if (initialInviteToken && (!activeInvite || inviteLoading)) { setNotice("邀请菜单正在加载，请稍候再点菜"); return; }
     if (sharedNameRequired || (activeInvite?.mode === "shared" && !sharedDinner?.guestToken)) {
@@ -1393,12 +1461,15 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
   const openCheckout = () => {
     if (activeInvite?.mode === "shared") {
-      if (!guestSubmitUnlocked) return;
-      if (sharedNameRequired || !sharedDinner?.guestToken) return setNotice("请先填写并确认你的称呼，再提交这桌菜单");
-      if (!sharedDinner.aggregate.length) return setNotice("大家还没有选菜，先挑几道喜欢的吧");
+      if (!isSharedChef && !guestSubmitUnlocked) return;
+      if (!isSharedChef && (sharedNameRequired || !sharedDinner?.guestToken)) return setNotice("请先填写并确认你的称呼，再提交这桌菜单");
+      if (!sharedDinner?.aggregate.length) return setNotice("大家还没有选菜，先挑几道喜欢的吧");
       if (!kitchenOpen) return setNotice("阿德今天休息，等绿灯亮起再来提交");
     }
-    const next = { ...checkoutDraft, customerName: checkoutDraft.customerName, mealDate: activeInvite?.mealDate || checkoutDraft.mealDate || kitchenDate() };
+    const defaultGuestCount = activeInvite?.mode === "shared"
+      ? String(Math.max(1, (sharedDinner?.guests.filter((g) => g.displayName !== "主厨阿德").length || sharedDinner?.guests.length || 1)))
+      : checkoutDraft.guestCount;
+    const next = { ...checkoutDraft, customerName: isSharedChef ? "主厨阿德" : checkoutDraft.customerName, guestCount: defaultGuestCount, mealDate: activeInvite?.mealDate || checkoutDraft.mealDate || kitchenDate() };
     setCheckoutDraft(next);
     try { localStorage.setItem("ade-checkout:" + (initialInviteToken || "normal"), JSON.stringify(next)); } catch { /* ignore */ }
     setCheckoutOpen(true);
@@ -1507,20 +1578,25 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     event.preventDefault();
     if (submitting) return;
     if (activeInvite?.mode === "shared") {
-      if (!guestSubmitUnlocked) return setNotice("请先点五次顶部的阿德小厨房 logo，开启提交模式");
-      if (!sharedDinner?.guestToken || sharedNameRequired) return setNotice("请先填写并确认你的称呼，再提交这桌菜单");
+      if (!isSharedChef && !guestSubmitUnlocked) return setNotice("请先点五次顶部的阿德小厨房 logo，开启提交模式");
+      if (!isSharedChef && (!sharedDinner?.guestToken || sharedNameRequired)) return setNotice("请先填写并确认你的称呼，再提交这桌菜单");
       if (!kitchenOpen) return setNotice("阿德今天休息，等绿灯亮起再来提交");
       setSubmitting(true);
       const form = new FormData(event.currentTarget);
       try {
-        await selectionQueue.current.catch(() => {});
-        for (const [dishId, quantity] of selectionPending.current) {
-          const syncResponse = await fetch(`/api/invites/${activeInvite.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set-selection", guestToken: sharedDinner.guestToken, dishId, quantity }) });
-          const syncData = await syncResponse.json().catch(() => ({})) as { error?: string };
-          if (!syncResponse.ok) throw new Error(syncData.error || "有菜品还没同步成功，请重试");
-          if (selectionPending.current.get(dishId) === quantity) selectionPending.current.delete(dishId);
+        if (!isSharedChef && sharedDinner?.guestToken) {
+          await selectionQueue.current.catch(() => {});
+          for (const [dishId, quantity] of selectionPending.current) {
+            const syncResponse = await fetch(`/api/invites/${activeInvite.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set-selection", guestToken: sharedDinner.guestToken, dishId, quantity }) });
+            const syncData = await syncResponse.json().catch(() => ({})) as { error?: string };
+            if (!syncResponse.ok) throw new Error(syncData.error || "有菜品还没同步成功，请重试");
+            if (selectionPending.current.get(dishId) === quantity) selectionPending.current.delete(dishId);
+          }
         }
-        const response = await fetch(`/api/invites/${activeInvite.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "submit", guestToken: sharedDinner.guestToken,  guestCount: Number(form.get("guestCount")), note: form.get("note") }) });
+        const submitBody = isSharedChef
+          ? { action: "submit", displayName: "主厨阿德", guestCount: Number(form.get("guestCount")), note: form.get("note") }
+          : { action: "submit", guestToken: sharedDinner?.guestToken, guestCount: Number(form.get("guestCount")), note: form.get("note") };
+        const response = await fetch(`/api/invites/${activeInvite.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(submitBody) });
         const data = await response.json() as { error?: string; orderToken?: string; guestToken?: string };
         if (!response.ok || !data.orderToken) throw new Error(data.error || "共享菜单提交失败，请重试");
         try { window.localStorage.setItem(activeGuestOrderStorageKey, data.orderToken); } catch { /* 当前进度链接仍可正常打开 */ }
@@ -2154,7 +2230,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       setChefSubmitUnlocked(false);
       setNotice("大家选的菜单已由主厨统一提交，饭局已送进厨房 🍽️");
       setChefView("accepting");
-      await loadOrders(true);
+      await Promise.all([loadOrders(true), loadInvites()]);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "共享菜单提交失败，请稍后重试");
     } finally {
@@ -2574,28 +2650,35 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
             {activeInvite?.mode === "shared" && sharedDinner && <section className="shared-dinner-bar" aria-label="多人共享饭局">
               <div className="shared-dinner-intro">
-                <span>SHARED DINNER · {sharedDinner.guests.length} 位朋友已加入</span>
-                <strong>大家点了什么，一眼就能看见</strong>
+                <span>SHARED DINNER · {sharedDinner.guests.length} 位参与</span>
+                <strong>{isSharedChef ? "主厨管理模式 · 可直接删改加菜并提交" : "大家点了什么，一眼就能看见"}</strong>
                 <em className={`shared-sync-state ${sharedSyncState}`}>{sharedSyncState === "syncing" ? "正在同步选菜…" : sharedSyncState === "error" ? "同步中断，请重试刚才的操作" : "✓ 已与这桌同步"}</em>
               </div>
-              <div className={`shared-name-field${sharedNameRequired ? " needs-name" : ""}`}>
-                {sharedNameRequired && <p className="shared-name-alert" role="alert">先写下你的称呼并点“确认称呼”，才能开始点菜。每位朋友请用自己的称呼。</p>}
-                <label htmlFor="shared-guest-name"><small>你的称呼 {sharedNameRequired ? "· 必填" : "· 可修改"}</small></label>
-                <div className="shared-name-actions"><input ref={sharedNameInputRef} id="shared-guest-name" value={sharedGuestName} maxLength={30} placeholder="例如：小明" aria-required={sharedNameRequired} onChange={(event) => { sharedGuestNameDirtyRef.current = true; setSharedGuestName(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveSharedGuestName(); } }} disabled={sharedGuestSaving} /><button type="button" onClick={() => void saveSharedGuestName()} disabled={sharedGuestSaving || !sharedGuestName.trim() || sharedGuestName.trim() === "朋友"}>{sharedGuestSaving ? "保存中…" : "确认称呼"}</button></div>
-              </div>
+              {isSharedChef ? (
+                <div className="shared-chef-banner" role="status">
+                  <strong>已自动识别主厨身份</strong>
+                  <p>下方菜单里的加减按钮直接调整整桌份数；也可以点下方明细里的 × 移除单道菜，确认后一键提交成单。</p>
+                </div>
+              ) : (
+                <div className={`shared-name-field${sharedNameRequired ? " needs-name" : ""}`}>
+                  {sharedNameRequired && <p className="shared-name-alert" role="alert">先写下你的称呼并点“确认称呼”，才能开始点菜。每位朋友请用自己的称呼。</p>}
+                  <label htmlFor="shared-guest-name"><small>你的称呼 {sharedNameRequired ? "· 必填" : "· 可修改"}</small></label>
+                  <div className="shared-name-actions"><input ref={sharedNameInputRef} id="shared-guest-name" value={sharedGuestName} maxLength={30} placeholder="例如：小明" aria-required={sharedNameRequired} onChange={(event) => { sharedGuestNameDirtyRef.current = true; setSharedGuestName(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveSharedGuestName(); } }} disabled={sharedGuestSaving} /><button type="button" onClick={() => void saveSharedGuestName()} disabled={sharedGuestSaving || !sharedGuestName.trim() || sharedGuestName.trim() === "朋友"}>{sharedGuestSaving ? "保存中…" : "确认称呼"}</button></div>
+                </div>
+              )}
               <div className="shared-dinner-selections" aria-label="大家点的菜">
                 <header><div><small>这桌的点菜清单</small><h3>大家点了什么</h3></div><span>合计 {sharedDinner.aggregate.length} 道菜 · {sharedAggregatePortionCount} 份</span></header>
                 <div className="shared-guest-grid">{sharedDinner.guests.map((guest) => {
                   const items = sharedDinner.selections.find((selection) => selection.guestId === guest.id)?.items || [];
                   return <article className="shared-guest-card" key={guest.id}>
                     <div className="shared-guest-card-title"><strong>{guest.displayName}</strong>{guest.id === sharedDinner.guestId && <em>我</em>}<small>{items.reduce((sum, item) => sum + item.quantity, 0)} 份</small></div>
-                    {items.length ? <ul>{items.map((item) => <li key={item.dishId}><span>{allDishes.find((dish) => dish.id === item.dishId)?.name || "已下架菜品"}</span><b>× {item.quantity}</b></li>)}</ul> : <p>还没有选菜</p>}
+                    {items.length ? <ul>{items.map((item) => <li key={item.dishId}><span>{allDishes.find((dish) => dish.id === item.dishId)?.name || "已下架菜品"}</span><div className="shared-guest-item-right"><b>× {item.quantity}</b>{isSharedChef && !sharedDinner.orderToken && <button type="button" className="shared-chef-remove-btn" disabled={chefSharedBusy} onClick={() => void chefRemoveSharedGuestDish(activeInvite.token, guest.id, item.dishId)} aria-label={`移除${guest.displayName}选的菜`}>×</button>}</div></li>)}</ul> : <p>还没有选菜</p>}
                   </article>;
                 })}</div>
-                {!sharedDinner.guests.length && <p>还没有朋友加入。确认称呼后，就可以挑想吃的菜了。</p>}
-                <p className="shared-dinner-chef-note">朋友只负责选菜，整桌菜单由主厨统一提交。</p>
+                {!sharedDinner.guests.length && <p>{isSharedChef ? "还没有朋友加入，你可以直接从下方菜单先帮这桌选几道菜。" : "还没有朋友加入。确认称呼后，就可以挑想吃的菜了。"}</p>}
+                {!isSharedChef && <p className="shared-dinner-chef-note">朋友只负责选菜，整桌菜单由主厨统一提交。</p>}
               </div>
-              {guestSubmitUnlocked && !sharedDinner.orderToken && <button className="shared-submit-unlocked" type="button" onClick={openCheckout} disabled={!kitchenOpen || sharedNameRequired || !sharedDinner.guestToken || !sharedDinner.aggregate.length}>提交这桌菜单<span>→</span></button>}
+              {(isSharedChef || guestSubmitUnlocked) && !sharedDinner.orderToken && <button className="shared-submit-unlocked" type="button" onClick={openCheckout} disabled={!kitchenOpen || (!isSharedChef && (sharedNameRequired || !sharedDinner.guestToken)) || !sharedDinner.aggregate.length}>{isSharedChef ? "主厨确认并提交这桌菜单" : "提交这桌菜单"}<span>→</span></button>}
               {sharedDinner.orderToken && <a className="shared-dinner-progress" href={`/order/${sharedDinner.orderToken}`}>这桌已送进厨房 · 查看实时进度与主厨菜单 →</a>}
             </section>}
 
@@ -2621,7 +2704,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 <div className="v2-featured-bento">
                   {(() => {
                     const heroDish = recommendedDishes[0];
-                    const heroQty = cart[heroDish.id] || 0;
+                    const heroQty = isSharedChef ? (sharedDishTotals.get(heroDish.id) || 0) : (cart[heroDish.id] || 0);
                     const heroTags = cleanGuestDietaryTags(heroDish.dietary).slice(0, 3);
                     const subDishes = featuredExpanded ? recommendedDishes.slice(1) : recommendedDishes.slice(1, 3);
                     return (
@@ -2662,7 +2745,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                         {subDishes.length > 0 && (
                           <div className="v2-bento-sub-grid">
                             {subDishes.map((dish) => {
-                              const qty = cart[dish.id] || 0;
+                              const qty = isSharedChef ? (sharedDishTotals.get(dish.id) || 0) : (cart[dish.id] || 0);
                               const tags = cleanGuestDietaryTags(dish.dietary).slice(0, 2);
                               return (
                                 <article className={`v2-bento-sub-card${qty ? " selected" : ""}${dish.soldOut ? " sold-out" : ""}`} key={`bento-${dish.id}`}>
@@ -2755,7 +2838,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                       {!isCollapsed && (
                         <div className="v2-dish-grid">
                           {group.dishes.map((dish) => {
-                            const quantity = cart[dish.id] || 0;
+                            const quantity = isSharedChef ? (sharedDishTotals.get(dish.id) || 0) : (cart[dish.id] || 0);
                             const tags = cleanGuestDietaryTags(dish.dietary).slice(0, 3);
                             return (
                               <article className={`v2-dish-card${quantity ? " selected" : ""}${dish.soldOut ? " sold-out" : ""}`} key={`${group.name}-${dish.id}`}>
@@ -2803,9 +2886,9 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             {!inviteLoading && initialInviteToken && !activeInvite && <div className="invite-loading"><strong>这份邀请暂时不能点菜</strong><p>可能饭局已经结束，可以问问阿德下一顿什么时候开席。</p></div>}
           </div>
 
-          {kitchenOpen && (isSharedInvite ? (sharedAggregatePortionCount > 0 || Object.keys(cart).length > 0) : Object.keys(cart).length > 0) && (
+          {(kitchenOpen || isSharedChef) && (isSharedInvite ? (sharedAggregatePortionCount > 0 || Object.keys(cart).length > 0) : Object.keys(cart).length > 0) && (
             <button className="floating-cart" onClick={() => setCartOpen(true)}>
-              <span className="cart-icon">{isSharedInvite ? sharedAggregatePortionCount : cartCount}</span><span><small>{activeInvite?.mode === "shared" ? "这桌正在一起选" : "这顿有着落了"}</small><strong>{activeInvite?.mode === "shared" ? `${sharedAggregateItems.length} 道菜 · 共 ${sharedAggregatePortionCount} 份` : `${cartItems.length} 道菜 · 共 ${cartCount} 份`}</strong></span><b>{isSharedInvite ? "查看全桌已选" : "去确认菜单"} <i>→</i></b>
+              <span className="cart-icon">{isSharedInvite ? sharedAggregatePortionCount : cartCount}</span><span><small>{isSharedChef ? "主厨管理模式" : activeInvite?.mode === "shared" ? "这桌正在一起选" : "这顿有着落了"}</small><strong>{activeInvite?.mode === "shared" ? `${sharedAggregateItems.length} 道菜 · 共 ${sharedAggregatePortionCount} 份` : `${cartItems.length} 道菜 · 共 ${cartCount} 份`}</strong></span><b>{isSharedChef ? "调整并提交菜单" : isSharedInvite ? "查看全桌已选" : "去确认菜单"} <i>→</i></b>
             </button>
           )}
         </div>
@@ -2854,8 +2937,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                     {invites.filter((invite) => invite.active).slice(0, 6).map((invite) => (
                       <article className="dinner-overview-card" key={invite.id}>
                         <div className="dinner-overview-date"><span>{invite.mealDate}</span><b aria-hidden="true">{invite.mode === "shared" ? "多人" : "专属"}</b></div>
-                        <div className="dinner-overview-copy"><div className="dinner-overview-title"><strong>{invite.title}</strong><em><i aria-hidden="true" />进行中</em></div><small>{invite.mode === "shared" ? "多人共享一张单 · 朋友的选择会同步汇总" : "专属点菜单 · 等待朋友确认"}</small><span>{invite.dishIds.length} 道开放菜品</span></div>
-                        <div className="dinner-overview-actions"><button type="button" onClick={() => { setCreatedInvite(invite); setCreatedInviteUrl(`${PUBLIC_SITE_ORIGIN}/invite/${invite.token}`); setChefView("invitations"); }}>管理饭局</button><a href={`/invite/${invite.token}`} target="_blank" rel="noreferrer">打开点菜页</a><button type="button" className="quiet" onClick={() => void shareInvite(invite)}>分享</button><button type="button" className="quiet" onClick={() => void generateInviteQr(invite)}>二维码</button></div>
+                        <div className="dinner-overview-copy"><div className="dinner-overview-title"><strong>{invite.title}</strong><em><i aria-hidden="true" />{invite.sharedOrderId ? "已成单" : "进行中"}</em></div><small>{invite.mode === "shared" && invite.sharedSummary ? `${invite.sharedSummary.guests.length} 位参与 · 已选 ${invite.sharedSummary.aggregate.length} 道菜 / ${invite.sharedSummary.aggregate.reduce((sum, item) => sum + item.quantity, 0)} 份` : invite.mode === "shared" ? "多人共享一张单 · 朋友的选择会同步汇总" : "专属点菜单 · 等待朋友确认"}</small><span>{invite.dishIds.length} 道开放菜品</span></div>
+                        <div className="dinner-overview-actions"><button type="button" onClick={() => { setCreatedInvite(invite); setCreatedInviteUrl(`${PUBLIC_SITE_ORIGIN}/invite/${invite.token}`); if (invite.mode === "shared" && !invite.sharedOrderId) setSharedSubmitInviteId(invite.id); setChefView("invitations"); void loadInvites(); }}>管理饭局</button><a href={`/invite/${invite.token}`} target="_blank" rel="noreferrer">预览饭局</a><button type="button" className="quiet" onClick={() => void shareInvite(invite)}>分享</button><button type="button" className="quiet" onClick={() => void generateInviteQr(invite)}>二维码</button></div>
                       </article>
                     ))}
                   </div>
@@ -3202,11 +3285,113 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               <div className="invite-list panel">
                 <div className="panel-title"><div><span>SHARED DINNERS</span><h2>我的共享饭局</h2></div><small>{invites.length} 场</small></div>
                 {invites.length === 0 ? <div className="empty"><span>💌</span><strong>还没有共享饭局</strong><p>点击上方“一键生成共享饭局”，就能得到一条可发给所有朋友的链接。</p></div> : <div className="invite-cards">{invites.map((invite) => <article className={`invite-card theme-${invite.theme}${invite.active ? "" : " inactive"}`} key={invite.id}>
-                    <div className="invite-card-head"><span>{invite.mealDate}</span><em>{invite.mode === "shared" ? "多人共享" : "单人邀请"} · {invite.active ? "邀请中" : "已结束"}</em></div>
+                    <div className="invite-card-head"><span>{invite.mealDate}</span><em>{invite.mode === "shared" ? "多人共享" : "单人邀请"} · {invite.sharedOrderId ? "已提交成单" : invite.active ? "邀请中" : "已结束"}</em></div>
                     <h3>{invite.title}</h3>{invite.active && <label>饭局日期<input type="date" defaultValue={invite.mealDate} key={invite.mealDate} onBlur={event => { if (event.target.value !== invite.mealDate) void changeInviteDate(invite, event.target.value); }} /></label>}<p>{invite.message || "菜我来做，你只管来。"}</p>
-                    <div className="invite-menu-preview">{invite.dishIds.map((id) => dishCatalog.find((dish) => dish.id === id)?.name).filter(Boolean).join(" · ")}</div>
-                    <div className="invite-actions"><button onClick={() => shareInvite(invite)}>分享邀请</button><button onClick={() => void generateInviteQr(invite)}>二维码</button><a href={`/invite/${invite.token}`} target="_blank">预览</a><button className="quiet" onClick={() => toggleInvite(invite)}>{invite.active ? "结束邀请" : "重新开放"}</button><button className="danger" onClick={() => void deleteInvite(invite)}>删除</button>{chefSubmitUnlocked && invite.mode === "shared" && invite.active && !invite.sharedOrderId && <button type="button" className="chef-shared-submit-reveal" onClick={() => setSharedSubmitInviteId(current => current === invite.id ? "" : invite.id)}>{sharedSubmitInviteId === invite.id ? "收起提交" : "主厨提交菜单"}</button>}</div>
-                    {chefSubmitUnlocked && sharedSubmitInviteId === invite.id && invite.mode === "shared" && invite.active && !invite.sharedOrderId && <form className="chef-shared-submit-form" onSubmit={(event) => void submitSharedInviteMenu(event, invite)}><strong>提交大家已选的汇总菜单</strong><p>确认份数无误后再提交；提交后朋友会进入这场饭局的进度页。</p><label>用餐人数<input name="guestCount" type="number" min="1" max="20" defaultValue="1" required /></label><label>忌口或补充备注<textarea name="note" maxLength={200} placeholder="例如：有人不吃辣，少放香菜" /></label><button type="submit" disabled={submitting}>{submitting ? "正在提交…" : "确认提交菜单"}</button></form>}
+                    {invite.mode === "shared" && invite.sharedSummary ? (
+                      <div className="invite-shared-live">
+                        <span>{invite.sharedSummary.guests.length} 位参与 · 汇总 {invite.sharedSummary.aggregate.length} 道菜 / {invite.sharedSummary.aggregate.reduce((sum, item) => sum + item.quantity, 0)} 份</span>
+                        {invite.sharedSummary.aggregate.length > 0 && (
+                          <p>{invite.sharedSummary.aggregate.map((item) => `${dishCatalog.find((dish) => dish.id === item.dishId)?.name || "菜品"} × ${item.quantity}`).join(" · ")}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="invite-menu-preview">{invite.dishIds.map((id) => dishCatalog.find((dish) => dish.id === id)?.name).filter(Boolean).join(" · ")}</div>
+                    )}
+                    <div className="invite-actions">
+                      <button onClick={() => shareInvite(invite)}>分享邀请</button>
+                      <button onClick={() => void generateInviteQr(invite)}>二维码</button>
+                      <a href={`/invite/${invite.token}`} target="_blank" rel="noreferrer">预览饭局</a>
+                      {invite.mode === "shared" && invite.active && !invite.sharedOrderId && (
+                        <button type="button" className="chef-shared-submit-reveal" onClick={() => {
+                          const nextOpen = sharedSubmitInviteId === invite.id ? "" : invite.id;
+                          setSharedSubmitInviteId(nextOpen);
+                          if (nextOpen) void loadInvites();
+                        }}>{sharedSubmitInviteId === invite.id ? "收起管理" : "调菜并提交"}</button>
+                      )}
+                      {invite.sharedSummary?.orderToken && <a href={`/order/${invite.sharedSummary.orderToken}`} target="_blank" rel="noreferrer">查看进度</a>}
+                      <button className="quiet" onClick={() => toggleInvite(invite)}>{invite.active ? "结束邀请" : "重新开放"}</button>
+                      <button className="danger" onClick={() => void deleteInvite(invite)}>删除</button>
+                    </div>
+                    {sharedSubmitInviteId === invite.id && invite.mode === "shared" && invite.active && !invite.sharedOrderId && (() => {
+                      const summary = invite.sharedSummary || { guests: [], selections: [], aggregate: [], orderToken: "" };
+                      const realGuestCount = summary.guests.filter((g) => g.displayName !== "主厨阿德").length || summary.guests.length || 1;
+                      const addableDishes = dishCatalog.filter((dish) => dish.active !== false && dish.available !== false && !dish.soldOut);
+                      const selectedAddDishId = chefSharedAddDishId[invite.id] || "";
+                      return (
+                        <div className="chef-shared-manage-panel">
+                          <div className="chef-shared-manage-head">
+                            <strong>主厨调菜与提交</strong>
+                            <button type="button" className="quiet" onClick={() => void loadInvites()}>刷新最新选菜</button>
+                          </div>
+                          <div className="chef-shared-add-row">
+                            <select
+                              aria-label="主厨给这桌加菜"
+                              value={selectedAddDishId}
+                              onChange={(event) => setChefSharedAddDishId((current) => ({ ...current, [invite.id]: event.target.value }))}
+                            >
+                              <option value="">从菜谱库给这桌加菜…</option>
+                              {addableDishes.map((dish) => (
+                                <option key={dish.id} value={dish.id}>{dish.name} · {dish.category}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!selectedAddDishId || chefSharedBusy}
+                              onClick={() => {
+                                const existing = summary.aggregate.find((item) => item.dishId === selectedAddDishId)?.quantity || 0;
+                                void chefAdjustSharedDish(invite.token, selectedAddDishId, existing + 1, invite.id);
+                                setChefSharedAddDishId((current) => ({ ...current, [invite.id]: "" }));
+                              }}
+                            >＋ 加菜</button>
+                          </div>
+                          {summary.aggregate.length === 0 ? (
+                            <p className="chef-shared-empty-tip">目前还没有菜品，你可以等朋友选菜，或直接从上方加菜。</p>
+                          ) : (
+                            <div className="chef-shared-dish-list">
+                              {summary.aggregate.map((item) => {
+                                const dishName = dishCatalog.find((dish) => dish.id === item.dishId)?.name || "已下架菜品";
+                                return (
+                                  <div className="chef-shared-dish-row" key={item.dishId}>
+                                    <span>{dishName}</span>
+                                    <div className="chef-shared-dish-controls">
+                                      <button type="button" disabled={chefSharedBusy} onClick={() => void chefAdjustSharedDish(invite.token, item.dishId, item.quantity - 1, invite.id)} aria-label={`减少${dishName}`}>−</button>
+                                      <b>{item.quantity}</b>
+                                      <button type="button" disabled={chefSharedBusy} onClick={() => void chefAdjustSharedDish(invite.token, item.dishId, item.quantity + 1, invite.id)} aria-label={`增加${dishName}`}>＋</button>
+                                      <button type="button" className="danger" disabled={chefSharedBusy} onClick={() => void chefAdjustSharedDish(invite.token, item.dishId, 0, invite.id)}>删除</button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {summary.selections.some((entry) => entry.items.length > 0) && (
+                            <div className="chef-shared-guest-breakdown">
+                              <small>各朋友明细</small>
+                              {summary.selections.filter((entry) => entry.items.length > 0).map((entry) => (
+                                <div className="chef-shared-guest-line" key={entry.guestId}>
+                                  <strong>{entry.displayName}</strong>
+                                  <div>
+                                    {entry.items.map((item) => (
+                                      <span key={item.dishId}>
+                                        {dishCatalog.find((dish) => dish.id === item.dishId)?.name || "菜品"} × {item.quantity}
+                                        <button type="button" disabled={chefSharedBusy} onClick={() => void chefRemoveSharedGuestDish(invite.token, entry.guestId, item.dishId, invite.id)} aria-label={`移除${entry.displayName}选的菜`}>×</button>
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <form className="chef-shared-submit-form" onSubmit={(event) => void submitSharedInviteMenu(event, invite)}>
+                            <strong>提交这桌汇总菜单</strong>
+                            <p>确认份数无误后再提交；提交后所有朋友都会自动转入这场饭局的实时进度页。</p>
+                            <label>用餐人数<input name="guestCount" type="number" min="1" max="20" defaultValue={String(realGuestCount)} key={`gc-${invite.id}-${realGuestCount}`} required /></label>
+                            <label>忌口或补充备注<textarea name="note" maxLength={200} placeholder="例如：有人不吃辣，少放香菜" /></label>
+                            <button type="submit" disabled={submitting || !summary.aggregate.length}>{submitting ? "正在提交…" : `确认提交菜单（${summary.aggregate.length} 道菜）`}</button>
+                          </form>
+                        </div>
+                      );
+                    })()}
                   </article>)}</div>}
               </div>
             </section>
@@ -3238,12 +3423,22 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && setCartOpen(false)}>
           <aside className="cart-drawer" role="dialog" aria-modal="true" aria-label="已选菜单">
             <button className="close" onClick={() => setCartOpen(false)} aria-label="关闭">×</button>
-            <span className="eyebrow">YOUR HAPPY LITTLE MENU</span><h2>这顿想吃这些</h2>
-            <div className="cart-lines">{cartItems.map((item) => <div key={item.id}><span className="mini-emoji">{item.imageUrl ? <img src={dishThumbnailUrl(item.imageUrl)} loading="lazy" decoding="async" alt="" /> : item.emoji}</span><span><strong>{item.name}</strong></span><div><button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`减少${item.name}`}><span className="control-mark minus" aria-hidden="true" /></button><b>{item.quantity}</b><button type="button" onClick={() => updateQuantity(item.id, 1)} aria-label={`增加${item.name}`}><span className="control-mark plus" aria-hidden="true" /></button></div></div>)}</div>
-            {activeInvite?.mode === "shared" && sharedDinner && <div className="shared-cart-summary"><strong>大家合计</strong>{sharedAggregateItems.map((item) => <span key={item.dishId}>{item.dish.name} × {item.quantity}</span>)}</div>}
-            {Object.entries(cart).filter(([id]) => !allDishes.some(dish => dish.id === id)).map(([id, quantity]) => <div key={id}>已下架菜品（{quantity} 份）<button type="button" onClick={() => updateQuantity(id, -quantity)}>移除</button></div>)}
-            <p className="cart-hint">{activeInvite?.mode === "shared" ? "大家的选择会实时汇总到这桌菜单中。" : "眼光不错呀。提交后我会和你确认时间，再认真去买菜。"}</p>
-            {activeInvite?.mode !== "shared" && <button className="primary-button" onClick={openCheckout}>把这顿饭约起来 <span>→</span></button>}
+            <span className="eyebrow">{isSharedChef ? "CHEF TABLE CONTROL" : "YOUR HAPPY LITTLE MENU"}</span><h2>{isSharedChef ? "这桌汇总菜单" : "这顿想吃这些"}</h2>
+            {isSharedChef ? (
+              <div className="cart-lines">{sharedAggregateItems.map((item) => <div key={item.dishId}><span className="mini-emoji">{item.dish.imageUrl ? <img src={dishThumbnailUrl(item.dish.imageUrl)} loading="lazy" decoding="async" alt="" /> : item.dish.emoji}</span><span><strong>{item.dish.name}</strong></span><div><button type="button" disabled={chefSharedBusy} onClick={() => updateQuantity(item.dishId, -1)} aria-label={`减少${item.dish.name}`}><span className="control-mark minus" aria-hidden="true" /></button><b>{item.quantity}</b><button type="button" disabled={chefSharedBusy} onClick={() => updateQuantity(item.dishId, 1)} aria-label={`增加${item.dish.name}`}><span className="control-mark plus" aria-hidden="true" /></button></div></div>)}</div>
+            ) : (
+              <>
+                <div className="cart-lines">{cartItems.map((item) => <div key={item.id}><span className="mini-emoji">{item.imageUrl ? <img src={dishThumbnailUrl(item.imageUrl)} loading="lazy" decoding="async" alt="" /> : item.emoji}</span><span><strong>{item.name}</strong></span><div><button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`减少${item.name}`}><span className="control-mark minus" aria-hidden="true" /></button><b>{item.quantity}</b><button type="button" onClick={() => updateQuantity(item.id, 1)} aria-label={`增加${item.name}`}><span className="control-mark plus" aria-hidden="true" /></button></div></div>)}</div>
+                {activeInvite?.mode === "shared" && sharedDinner && <div className="shared-cart-summary"><strong>大家合计</strong>{sharedAggregateItems.map((item) => <span key={item.dishId}>{item.dish.name} × {item.quantity}</span>)}</div>}
+                {Object.entries(cart).filter(([id]) => !allDishes.some(dish => dish.id === id)).map(([id, quantity]) => <div key={id}>已下架菜品（{quantity} 份）<button type="button" onClick={() => updateQuantity(id, -quantity)}>移除</button></div>)}
+              </>
+            )}
+            <p className="cart-hint">{isSharedChef ? "你可以直接增减或移除这桌的菜品，确认无误后点击下方按钮提交成单。" : activeInvite?.mode === "shared" ? "大家的选择会实时汇总到这桌菜单中。" : "眼光不错呀。提交后我会和你确认时间，再认真去买菜。"}</p>
+            {(activeInvite?.mode !== "shared" || (isSharedChef && !sharedDinner?.orderToken)) && (
+              <button className="primary-button" disabled={isSharedChef && (!kitchenOpen || !sharedAggregateItems.length)} onClick={openCheckout}>
+                {isSharedChef ? "主厨确认并提交菜单" : "把这顿饭约起来"} <span>→</span>
+              </button>
+            )}
           </aside>
         </div>
       )}
@@ -3253,7 +3448,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
           <form className="checkout-card" role="dialog" aria-modal="true" aria-label={isSharedInvite ? "提交全桌菜单" : "确认点菜信息"} onSubmit={submitOrder}>
             <button type="button" className="close" onClick={() => setCheckoutOpen(false)} aria-label="关闭">×</button>
             <span className="eyebrow">ALMOST DINNER TIME</span><h2>{isSharedInvite ? "把大家的选择送进厨房" : "最后，把饭局约起来"}</h2><p>{isSharedInvite ? "将所有朋友已选的菜汇总提交，提交后大家都会进入这桌的实时进度。" : "告诉我谁来、哪天来。你负责期待，我负责好吃。"}</p>
-            <label><span>你的称呼</span><input name="customerName" required maxLength={30} placeholder="例如：小林" value={isSharedInvite ? currentSharedGuest?.displayName || "" : checkoutDraft.customerName} readOnly={isSharedInvite} onChange={(event) => updateCheckoutField("customerName", event.target.value)} /></label>
+            <label><span>你的称呼</span><input name="customerName" required maxLength={30} placeholder="例如：小林" value={isSharedChef ? "主厨阿德" : isSharedInvite ? currentSharedGuest?.displayName || "" : checkoutDraft.customerName} readOnly={isSharedInvite} onChange={(event) => updateCheckoutField("customerName", event.target.value)} /></label>
             <div className="form-row"><label><span>想哪天吃</span><input name="mealDate" type="date" min={today} value={activeInvite?.mealDate || checkoutDraft.mealDate} onChange={(event) => updateCheckoutField("mealDate", event.target.value)} readOnly={Boolean(activeInvite)} required /></label><label><span>几个人</span><input name="guestCount" type="number" min="1" max="20" value={checkoutDraft.guestCount} onChange={(event) => updateCheckoutField("guestCount", event.target.value)} required /></label></div>
             <label><span>口味或忌口</span><textarea name="note" maxLength={200} placeholder="例如：少辣、不吃香菜，或者任何想说的话…" value={checkoutDraft.note} onChange={(event) => updateCheckoutField("note", event.target.value)} /></label>
             <button className="primary-button" disabled={submitting}>{submitting ? "正在提交…" : `确认点菜 · ${isSharedInvite ? sharedAggregateItems.length : cartItems.length} 道 / ${isSharedInvite ? sharedAggregatePortionCount : cartCount} 份`}<span>→</span></button>

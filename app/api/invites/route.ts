@@ -1,8 +1,8 @@
 import { withDataWrite } from "../../../storage/maintenance";
 import { kitchenDate, validMealDate } from "../../kitchen-domain";
 import { desc, eq } from "drizzle-orm";
-import { ensureDinnerInvitesSchema, ensureMenuLibrary, getDb, getSqlite } from "../../../db";
-import { customDishes, dinnerInvites, dinnerJournals, orders } from "../../../db/schema";
+import { ensureDinnerInvitesSchema, ensureMenuLibrary, ensureOrdersSchema, getDb, getSqlite } from "../../../db";
+import { customDishes, dinnerInviteGuests, dinnerInviteSelections, dinnerInvites, dinnerJournals, orders } from "../../../db/schema";
 import { chefApiGuard } from "../../chef-auth";
 
 const themes = new Set(["warm", "romance", "fine", "festival"]);
@@ -16,12 +16,38 @@ function presentInvite(row: typeof dinnerInvites.$inferSelect) {
 export async function GET(request: Request) {
   const denied = chefApiGuard(request);
   if (denied) return denied;
-  await ensureDinnerInvitesSchema();
-  const [invites, journals] = await Promise.all([
+  await Promise.all([ensureDinnerInvitesSchema(), ensureOrdersSchema()]);
+  const [invites, journals, allGuests, allSelections, allOrders] = await Promise.all([
     getDb().select().from(dinnerInvites).orderBy(desc(dinnerInvites.createdAt)),
     getDb().select().from(dinnerJournals).orderBy(desc(dinnerJournals.createdAt)),
+    getDb().select().from(dinnerInviteGuests),
+    getDb().select().from(dinnerInviteSelections),
+    getDb().select({ id: orders.id, guestToken: orders.guestToken }).from(orders),
   ]);
-  return Response.json({ invites: invites.map(presentInvite), journals: journals.map((item) => ({ ...item, imageUrls: parseList(item.imageUrls) })) });
+  const orderTokenById = new Map(allOrders.map((order) => [order.id, order.guestToken || ""]));
+  const presented = invites.map((row) => {
+    const base = presentInvite(row);
+    if (base.mode !== "shared") return base;
+    const guests = allGuests.filter((guest) => guest.inviteId === row.id);
+    const selectionRows = allSelections.filter((item) => item.inviteId === row.id && item.quantity > 0);
+    const selections = guests.map((guest) => ({
+      guestId: guest.id,
+      displayName: guest.displayName,
+      items: selectionRows.filter((item) => item.guestId === guest.id).map((item) => ({ dishId: item.dishId, quantity: item.quantity })),
+    }));
+    const aggregate = new Map<string, number>();
+    selectionRows.forEach((item) => { aggregate.set(item.dishId, (aggregate.get(item.dishId) || 0) + item.quantity); });
+    return {
+      ...base,
+      sharedSummary: {
+        guests: guests.map((guest) => ({ id: guest.id, displayName: guest.displayName })),
+        selections,
+        aggregate: Array.from(aggregate, ([dishId, quantity]) => ({ dishId, quantity })),
+        orderToken: row.sharedOrderId ? orderTokenById.get(row.sharedOrderId) || "" : "",
+      },
+    };
+  });
+  return Response.json({ invites: presented, journals: journals.map((item) => ({ ...item, imageUrls: parseList(item.imageUrls) })) });
 }
 
 async function handlePOST(request: Request) {

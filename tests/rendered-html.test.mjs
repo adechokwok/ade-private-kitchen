@@ -213,8 +213,9 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /sharedDishTotals/);
   assert.match(page, /sharedAggregatePortionCount/);
   assert.match(page, /handleChefSubmitUnlockTap/);
-  assert.match(page, /chefSubmitUnlocked && invite\.mode === "shared"/);
-  assert.match(page, /guestSubmitUnlocked && !sharedDinner\.orderToken/);
+  assert.match(page, /chef-shared-manage-panel/);
+  assert.match(page, /shared-chef-banner/);
+  assert.match(page, /\(isSharedChef \|\| guestSubmitUnlocked\) && !sharedDinner\.orderToken/);
   assert.match(page, /onClick=\{handleInviteLogoTap\}/);
   assert.match(page, /isSharedInvite \? \(sharedAggregatePortionCount > 0/);
   assert.doesNotMatch(page, /每位朋友都能看到这张汇总单；选好后由任意一位通知主厨/);

@@ -4211,3 +4211,199 @@ p { text-wrap: pretty; }
     gap: 14px;
   }
 }
+
+/* ---------- Shared Dinner Chef Control (Plan C) ---------- */
+.shared-chef-banner {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(154, 75, 42, 0.08);
+  border: 1px solid rgba(154, 75, 42, 0.24);
+  display: grid;
+  gap: 4px;
+}
+.shared-chef-banner strong {
+  font-size: 13.5px;
+  color: #7c3518;
+}
+.shared-chef-banner p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #5c4b3c;
+}
+.shared-guest-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shared-chef-remove-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 75, 42, 0.28);
+  background: rgba(255, 253, 249, 0.9);
+  color: #9a4b2a;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.shared-chef-remove-btn:hover {
+  background: #9a4b2a;
+  color: #fff;
+}
+.invite-shared-live {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(36, 31, 26, 0.04);
+  border: 1px solid rgba(36, 31, 26, 0.08);
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.invite-shared-live span {
+  font-weight: 600;
+  color: #7c3518;
+}
+.invite-shared-live p {
+  margin: 0;
+  color: #5c4b3c;
+  line-height: 1.55;
+}
+.chef-shared-manage-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 253, 249, 0.92);
+  border: 1px solid rgba(154, 75, 42, 0.22);
+  display: grid;
+  gap: 12px;
+}
+.chef-shared-manage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chef-shared-manage-head strong {
+  font-size: 14px;
+  color: #241f1a;
+}
+.chef-shared-add-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.chef-shared-add-row select {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(36, 31, 26, 0.16);
+  background: #fff;
+  font-size: 13px;
+}
+.chef-shared-add-row button {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: none;
+  background: #241f1a;
+  color: #faf5ec;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chef-shared-add-row button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.chef-shared-empty-tip {
+  margin: 0;
+  font-size: 12.5px;
+  color: #6b5e51;
+}
+.chef-shared-dish-list {
+  display: grid;
+  gap: 8px;
+}
+.chef-shared-dish-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(246, 240, 230, 0.72);
+  font-size: 13.5px;
+}
+.chef-shared-dish-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chef-shared-dish-controls button {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(36, 31, 26, 0.16);
+  background: #fff;
+  color: #241f1a;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 7px;
+}
+.chef-shared-dish-controls button.danger {
+  border-color: rgba(180, 58, 42, 0.3);
+  color: #b43a2a;
+}
+.chef-shared-dish-controls b {
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.chef-shared-guest-breakdown {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(36, 31, 26, 0.12);
+}
+.chef-shared-guest-breakdown small {
+  font-size: 11.5px;
+  color: #6b5e51;
+  font-weight: 600;
+}
+.chef-shared-guest-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12.5px;
+}
+.chef-shared-guest-line strong {
+  color: #241f1a;
+}
+.chef-shared-guest-line > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chef-shared-guest-line span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(36, 31, 26, 0.06);
+  color: #3f352c;
+}
+.chef-shared-guest-line span button {
+  border: none;
+  background: transparent;
+  color: #9a4b2a;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}

@@ -254,6 +254,98 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal((await api(url, { action: "join", guestToken: first.data.guestToken, displayName: "测试丙" })).status, 200);
     assert.equal((await api(url, { action: "set-selection", guestToken: first.data.guestToken, dishId: dish.id, quantity: 3 })).status, 200);
   });
+  await t.test("plan C: multiple guests select while chef edits, adds, removes, and submits shared dinner", async () => {
+    const pickable = menu.filter(d => d.available && !d.soldOut);
+    assert.ok(pickable.length >= 4, "need at least 4 available dishes for multi-role shared dinner test");
+    const [dishA, dishB, dishC, dishD] = pickable;
+
+    // 1. Chef creates shared dinner
+    const created = await api("/api/invites", { quickCreate: true, mealDate: "2026-10-08" }, true);
+    assert.equal(created.status, 201);
+    const inv = created.data.invite;
+    const url = "/api/invites/" + inv.token;
+
+    // 2. Guest 1 (小明) & Guest 2 (小红) & Guest 3 (小李) open link: isChef must be false
+    assert.equal((await api(url)).data.shared.isChef, false);
+    const g1 = await api(url, { action: "join", displayName: "小明" });
+    const g2 = await api(url, { action: "join", displayName: "小红" });
+    const g3 = await api(url, { action: "join", displayName: "小李" });
+    assert.equal(g1.status, 200);
+    assert.equal(g2.status, 200);
+    assert.equal(g3.status, 200);
+
+    // Guests pick dishes independently
+    assert.equal((await api(url, { action: "set-selection", guestToken: g1.data.guestToken, dishId: dishA.id, quantity: 2 })).status, 200);
+    assert.equal((await api(url, { action: "set-selection", guestToken: g1.data.guestToken, dishId: dishB.id, quantity: 1 })).status, 200);
+    assert.equal((await api(url, { action: "set-selection", guestToken: g2.data.guestToken, dishId: dishA.id, quantity: 1 })).status, 200);
+    assert.equal((await api(url, { action: "set-selection", guestToken: g2.data.guestToken, dishId: dishC.id, quantity: 1 })).status, 200);
+
+    // Guest 3 sees live selections from all guests, and CANNOT call chef-only edit actions
+    const g3View = (await api(url + "?guestToken=" + g3.data.guestToken)).data.shared;
+    assert.equal(g3View.isChef, false);
+    assert.equal(g3View.guests.length, 3);
+    assert.equal(g3View.aggregate.find(item => item.dishId === dishA.id)?.quantity, 3);
+    assert.equal(g3View.aggregate.find(item => item.dishId === dishB.id)?.quantity, 1);
+    assert.equal(g3View.aggregate.find(item => item.dishId === dishC.id)?.quantity, 1);
+    assert.equal((await api(url, { action: "chef-set-dish-total", dishId: dishA.id, quantity: 1 })).status, 401);
+    assert.equal((await api(url, { action: "chef-set-guest-selection", guestId: g3View.guests[0].id, dishId: dishA.id, quantity: 0 })).status, 401);
+
+    // 3. Chef workbench /api/invites shows live sharedSummary for this invite
+    const listRes = await api("/api/invites", undefined, true);
+    assert.equal(listRes.status, 200);
+    const listedInvite = listRes.data.invites.find(item => item.id === inv.id);
+    assert.ok(listedInvite?.sharedSummary);
+    assert.equal(listedInvite.sharedSummary.guests.length, 3);
+    assert.equal(listedInvite.sharedSummary.aggregate.find(item => item.dishId === dishA.id)?.quantity, 3);
+
+    // 4. Chef opens preview link: automatically recognized as isChef === true
+    const chefPreview = (await api(url, undefined, true)).data.shared;
+    assert.equal(chefPreview.isChef, true);
+
+    // 5. Chef adjusts Dish A total 3 -> 1, deletes Dish B (total -> 0), removes 小红's Dish C, and adds Dish D × 2
+    const reduceA = await api(url, { action: "chef-set-dish-total", dishId: dishA.id, quantity: 1 }, true);
+    assert.equal(reduceA.status, 200);
+    assert.equal(reduceA.data.shared.aggregate.find(item => item.dishId === dishA.id)?.quantity, 1);
+
+    const removeB = await api(url, { action: "chef-set-dish-total", dishId: dishB.id, quantity: 0 }, true);
+    assert.equal(removeB.status, 200);
+    assert.equal(removeB.data.shared.aggregate.find(item => item.dishId === dishB.id), undefined);
+
+    const redGuest = chefPreview.guests.find(g => g.displayName === "小红");
+    assert.ok(redGuest);
+    const removeC = await api(url, { action: "chef-set-guest-selection", guestId: redGuest.id, dishId: dishC.id, quantity: 0 }, true);
+    assert.equal(removeC.status, 200);
+    assert.equal(removeC.data.shared.aggregate.find(item => item.dishId === dishC.id), undefined);
+
+    const addD = await api(url, { action: "chef-set-dish-total", dishId: dishD.id, quantity: 2 }, true);
+    assert.equal(addD.status, 200);
+    assert.equal(addD.data.shared.aggregate.find(item => item.dishId === dishD.id)?.quantity, 2);
+
+    // 6. Guests immediately see chef's updated menu
+    const guestAfterChefEdit = (await api(url + "?guestToken=" + g1.data.guestToken)).data.shared;
+    assert.deepEqual(
+      guestAfterChefEdit.aggregate.map(item => [item.dishId, item.quantity]).sort(),
+      [[dishA.id, 1], [dishD.id, 2]].sort(),
+    );
+
+    // 7. Chef submits the shared dinner without needing a guestToken or 5-tap unlock
+    const chefSubmitted = await api(url, { action: "submit", displayName: "主厨阿德", guestCount: 4, note: "微辣少葱" }, true);
+    assert.equal(chefSubmitted.status, 200);
+    assert.ok(chefSubmitted.data.orderToken);
+    assert.equal(chefSubmitted.data.order.guestCount, 4);
+    assert.match(chefSubmitted.data.order.note, /微辣少葱/);
+    assert.deepEqual(
+      JSON.parse(chefSubmitted.data.order.dishes).map(item => [item.dishId, item.quantity]).sort(),
+      [[dishA.id, 1], [dishD.id, 2]].sort(),
+    );
+
+    // 8. All guests polling receive orderToken and can open /api/order-status/[token]
+    const g2AfterSubmit = (await api(url + "?guestToken=" + g2.data.guestToken)).data.shared;
+    assert.equal(g2AfterSubmit.orderToken, chefSubmitted.data.orderToken);
+    const statusRes = await api("/api/order-status/" + g2AfterSubmit.orderToken);
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.data.order.guestCount, 4);
+  });
   await t.test("shared submissions preserve dietary notes and basic dinner information", async () => {
     original = await invite(); await select(original);
     assert.equal((await submit({ ...original, guestToken: "invalid" }, { note: "花生过敏，绝对不要放" })).status, 403);
