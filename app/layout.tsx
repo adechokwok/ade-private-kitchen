@@ -22,8 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
     description,
     manifest: "/manifest.webmanifest",
     icons: {
-      icon: [{ url: "/icon.png", type: "image/png", sizes: "1024x1024" }],
-      apple: [{ url: "/apple-icon.png", type: "image/png", sizes: "180x180" }],
+      icon: [{ url: "/icon.png?v=20261204-warm-bowl", type: "image/png", sizes: "512x512" }],
+      apple: [{ url: "/apple-icon.png?v=20261204-warm-bowl", type: "image/png", sizes: "180x180" }],
     },
     appleWebApp: { capable: true, title: "阿德小厨房", statusBarStyle: "black-translucent" },
     alternates: { canonical: origin },
