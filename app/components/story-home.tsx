@@ -25,6 +25,10 @@ export function StoryHome({
   const [showTopCta, setShowTopCta] = useState(false);
 
   const ctaLabel = kitchenOpen ? "开始点菜" : "翻看菜单";
+  const scrollToStoryStart = () => {
+    const target = rootRef.current?.querySelector<HTMLElement>("#story-about");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -154,17 +158,19 @@ export function StoryHome({
             <br />
             只招待今晚推门而入的自己人。
           </p>
-          <div className="story-hero-cta-wrap">
+          <div className="story-hero-dual-actions">
+            <button type="button" className="story-secondary-cta" onClick={scrollToStoryStart}>
+              看厨房故事 ↓
+            </button>
             <button ref={heroBtnRef} type="button" className="story-primary-cta" onClick={onStartOrdering}>
               {ctaLabel} <span>→</span>
             </button>
           </div>
-          <div className="story-scroll-hint" aria-hidden="true">↓ 往下滑，看看这间小厨房</div>
         </div>
       </section>
 
       {/* 01 · 关于我 */}
-      <section className="story-section" data-story-tone="tone-paper">
+      <section className="story-section" id="story-about" data-story-tone="tone-paper">
         <div className="story-inner">
           <div className="story-text-col">
             <div>

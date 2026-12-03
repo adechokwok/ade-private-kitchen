@@ -4,18 +4,17 @@ import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const origin = PUBLIC_SITE_ORIGIN;
-  const title = "阿德小厨房 · 私房菜单";
-  const description = "选几道想吃的家常菜，我来准备";
-  // Keep the established red chopsticks-and-braised-pork illustration while
-  // bumping the URL so WeChat refreshes its cached share card.
-  const shareImage = `${origin}/wechat-share.jpg?v=20260819-red-chopsticks`;
+  const title = "阿德小厨房";
+  const description = "今晚不讲客套，只讲火候。点进来挑今晚想吃的菜。";
+  // Bump the query version so WeChat refreshes its cached share card immediately.
+  const shareImage = `${origin}/wechat-share.jpg?v=20261203-warm-bowl`;
   const shareImageMetadata = {
     url: shareImage,
     ...(shareImage.startsWith("https://") ? { secureUrl: shareImage } : {}),
     type: "image/jpeg",
     width: 800,
     height: 800,
-    alt: "阿德小厨房 · 红烧肉家宴图标",
+    alt: "阿德小厨房 · 深炭暖碗木箸封面",
   };
   return {
     metadataBase: new URL(origin),

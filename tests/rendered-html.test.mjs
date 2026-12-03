@@ -107,7 +107,7 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /今天先看菜单，不接新点单/);
   assert.match(globalStyles, /text-wrap: balance/);
   assert.match(layout, /\/wechat-share\.jpg/);
-  assert.match(layout, /20260819-red-chopsticks/);
+  assert.match(layout, /20261203-warm-bowl/);
   assert.match(layout, /width: 800,\s*height: 800/);
   assert.match(layout, /\/manifest\.webmanifest/);
   assert.match(layout, /\/icon\.png/);
