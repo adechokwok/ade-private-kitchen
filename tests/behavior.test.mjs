@@ -358,11 +358,11 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal((await api("/api/invites/passcode", { passcode: "abcd" })).status, 400);
 
     // 2. Rest mode blocks creating a brand-new passcode dinner
-    assert.equal((await api("/api/kitchen-status", { open: false }, true)).status, 200);
+    assert.equal((await api("/api/kitchen-status", { open: false }, true, "PUT")).status, 200);
     try {
       assert.equal((await api("/api/invites/passcode", { passcode: "1220" })).status, 409);
     } finally {
-      assert.equal((await api("/api/kitchen-status", { open: true }, true)).status, 200);
+      assert.equal((await api("/api/kitchen-status", { open: true }, true, "PUT")).status, 200);
     }
 
     // 3. Five guests entering "1220" concurrently create exactly ONE shared dinner
