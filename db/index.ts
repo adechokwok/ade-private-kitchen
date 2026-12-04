@@ -161,6 +161,7 @@ async function initializeensureDinnerInvitesSchema() {
     dish_ids TEXT NOT NULL DEFAULT '[]',
     recommended_dish_ids TEXT NOT NULL DEFAULT '[]',
     mode TEXT NOT NULL DEFAULT 'single',
+    passcode TEXT NOT NULL DEFAULT '',
     shared_order_id TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     active INTEGER NOT NULL DEFAULT 1,
@@ -169,6 +170,13 @@ async function initializeensureDinnerInvitesSchema() {
   const inviteColumns = tableColumns("dinner_invites");
   addColumn("dinner_invites", inviteColumns, "recommended_dish_ids", "TEXT NOT NULL DEFAULT '[]'");
   addColumn("dinner_invites", inviteColumns, "mode", "TEXT NOT NULL DEFAULT 'single'");
+  const hadPasscode = inviteColumns.has("passcode");
+  addColumn("dinner_invites", inviteColumns, "passcode", "TEXT NOT NULL DEFAULT ''");
+  if (!hadPasscode) {
+    getSqlite().exec(`UPDATE dinner_invites
+      SET passcode = substr(meal_date, 6, 2) || substr(meal_date, 9, 2)
+      WHERE mode = 'shared' AND passcode = '' AND length(meal_date) = 10`);
+  }
   addColumn("dinner_invites", inviteColumns, "shared_order_id", "TEXT NOT NULL DEFAULT ''");
   const hadUpdatedAt = inviteColumns.has("updated_at");
   // SQLite rejects non-constant defaults when ALTER TABLE adds a column.

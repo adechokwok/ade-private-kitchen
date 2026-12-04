@@ -4,7 +4,7 @@ import { ArchiveCardArc, ArchiveSideNotes, MenuCardCourses } from "./components/
 
 import { ChangeEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { kitchenDate, courseForRecipe, procurementKey } from "./kitchen-domain";
+import { kitchenDate, courseForRecipe, parseDinnerPasscode, procurementKey } from "./kitchen-domain";
 import { categories, type Dish, type Ingredient } from "./menu";
 import { activeGuestOrderStorageKey, isGuestOrderToken } from "./order-memory";
 import { normalizeIngredientAmount } from "./ingredient-units";
@@ -188,6 +188,9 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [sharedSyncState, setSharedSyncState] = useState<"synced" | "syncing" | "error">("synced");
   const [inviteLoading, setInviteLoading] = useState(Boolean(initialInviteToken));
   const [orderProgressUrl, setOrderProgressUrl] = useState("");
+  const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [passcodeSubmitting, setPasscodeSubmitting] = useState(false);
   const [orderSuccessOpen, setOrderSuccessOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [orderPendingDelete, setOrderPendingDelete] = useState<Order | null>(null);
@@ -990,17 +993,78 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       setSharedGuestName(displayName);
       const pendingDishId = pendingSharedDishRef.current;
       pendingSharedDishRef.current = "";
+      let carriedCount = 0;
+      const carryKey = `ade-passcode-carry:${activeInvite.token}`;
+      let carried: Record<string, number> = {};
+      try {
+        const rawCarry = window.sessionStorage.getItem(carryKey);
+        if (rawCarry) {
+          carried = JSON.parse(rawCarry) as Record<string, number>;
+          window.sessionStorage.removeItem(carryKey);
+        }
+      } catch { /* ignore carry storage errors */ }
+      const merged = { ...cartRef.current };
+      Object.entries(carried).forEach(([dishId, qty]) => {
+        if (typeof qty === "number" && qty > 0 && allDishes.some((dish) => dish.id === dishId && !dish.soldOut)) {
+          const nextQty = Math.min(10, Math.max(merged[dishId] || 0, qty));
+          merged[dishId] = nextQty;
+          carriedCount += 1;
+          syncSelection(dishId, nextQty, activeInvite.token, data.guestToken!);
+        }
+      });
       if (pendingDishId) {
-        const nextQty = Math.min(10, (cartRef.current[pendingDishId] || 0) + 1);
-        const updated = { ...cartRef.current, [pendingDishId]: nextQty };
-        cartRef.current = updated;
-        setCart(updated);
+        const nextQty = Math.min(10, (merged[pendingDishId] || 0) + 1);
+        merged[pendingDishId] = nextQty;
         syncSelection(pendingDishId, nextQty, activeInvite.token, data.guestToken);
       }
+      if (carriedCount > 0 || pendingDishId) {
+        cartRef.current = merged;
+        setCart(merged);
+      }
       await loadInvite(activeInvite.token, true);
-      setNotice(pendingDishId ? `已确认称呼：${displayName}，并为你加上刚才那道菜` : `已确认称呼：${displayName}，大家会看到你点的菜`);
+      setNotice(
+        carriedCount > 0
+          ? `已确认称呼：${displayName}，并带入你刚才选的 ${carriedCount} 道菜`
+          : pendingDishId
+            ? `已确认称呼：${displayName}，并为你加上刚才那道菜`
+            : `已确认称呼：${displayName}，大家会看到你点的菜`,
+      );
     } catch (error) { setNotice(error instanceof Error ? error.message : "称呼保存失败，请稍后再试"); }
     finally { setSharedGuestSaving(false); }
+  };
+
+  const submitDinnerPasscode = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (passcodeSubmitting) return;
+    const parsed = parseDinnerPasscode(passcodeInput);
+    if (!parsed) {
+      setNotice("请输入有效的 4 位日期暗号（例如 1205）");
+      return;
+    }
+    setPasscodeSubmitting(true);
+    try {
+      const response = await fetch("/api/invites/passcode", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passcode: parsed.passcode }),
+      });
+      const data = await response.json().catch(() => ({})) as { invite?: DinnerInvite; created?: boolean; error?: string };
+      if (!response.ok || !data.invite?.token) throw new Error(data.error || "进入暗号饭局失败，请稍后重试");
+      const currentCartEntries = Object.entries(cartRef.current).filter(([, qty]) => qty > 0);
+      if (currentCartEntries.length > 0) {
+        try {
+          window.sessionStorage.setItem(`ade-passcode-carry:${data.invite.token}`, JSON.stringify(Object.fromEntries(currentCartEntries)));
+        } catch { /* ignore storage errors */ }
+      }
+      setPasscodeModalOpen(false);
+      setCartOpen(false);
+      setPasscodeInput("");
+      window.location.assign(`/invite/${data.invite.token}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "进入暗号饭局失败，请稍后重试");
+    } finally {
+      setPasscodeSubmitting(false);
+    }
   };
 
   const loadRecipePreferences = async () => {
@@ -2558,6 +2622,16 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                   {brandedInvite ? brandedInvite.title : "今晚菜单"}
                 </button>
                 <div className="v2-header-right-tools">
+                  {!isSharedInvite && (
+                    <button
+                      type="button"
+                      className="v2-passcode-trigger"
+                      onClick={() => setPasscodeModalOpen(true)}
+                      aria-label="输入 4 位日期暗号加入共享饭局"
+                    >
+                      饭局暗号
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`v2-search-toggle${orderSearchOpen || menuSearchQuery ? " active" : ""}`}
@@ -2650,14 +2724,13 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
             {activeInvite?.mode === "shared" && sharedDinner && <section className="shared-dinner-bar" aria-label="多人共享饭局">
               <div className="shared-dinner-intro">
-                <span>SHARED DINNER · {sharedDinner.guests.length} 位参与</span>
+                <span>SHARED DINNER · {sharedDinner.guests.length} 位参与{activeInvite.passcode ? ` · 暗号 ${activeInvite.passcode}` : ""}</span>
                 <strong>{isSharedChef ? "主厨管理模式 · 可直接删改加菜并提交" : "大家点了什么，一眼就能看见"}</strong>
                 <em className={`shared-sync-state ${sharedSyncState}`}>{sharedSyncState === "syncing" ? "正在同步选菜…" : sharedSyncState === "error" ? "同步中断，请重试刚才的操作" : "✓ 已与这桌同步"}</em>
               </div>
               {isSharedChef ? (
                 <div className="shared-chef-banner" role="status">
-                  <strong>已自动识别主厨身份</strong>
-                  <p>下方菜单里的加减按钮直接调整整桌份数；也可以点下方明细里的 × 移除单道菜，确认后一键提交成单。</p>
+                  <strong>主厨管理模式</strong>
                 </div>
               ) : (
                 <div className={`shared-name-field${sharedNameRequired ? " needs-name" : ""}`}>
@@ -2936,7 +3009,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                     </article>)}
                     {invites.filter((invite) => invite.active).slice(0, 6).map((invite) => (
                       <article className="dinner-overview-card" key={invite.id}>
-                        <div className="dinner-overview-date"><span>{invite.mealDate}</span><b aria-hidden="true">{invite.mode === "shared" ? "多人" : "专属"}</b></div>
+                        <div className="dinner-overview-date"><span>{invite.mealDate}</span><b aria-hidden="true">{invite.passcode ? `暗号 ${invite.passcode}` : invite.mode === "shared" ? "多人" : "专属"}</b></div>
                         <div className="dinner-overview-copy"><div className="dinner-overview-title"><strong>{invite.title}</strong><em><i aria-hidden="true" />{invite.sharedOrderId ? "已成单" : "进行中"}</em></div><small>{invite.mode === "shared" && invite.sharedSummary ? `${invite.sharedSummary.guests.length} 位参与 · 已选 ${invite.sharedSummary.aggregate.length} 道菜 / ${invite.sharedSummary.aggregate.reduce((sum, item) => sum + item.quantity, 0)} 份` : invite.mode === "shared" ? "多人共享一张单 · 朋友的选择会同步汇总" : "专属点菜单 · 等待朋友确认"}</small><span>{invite.dishIds.length} 道开放菜品</span></div>
                         <div className="dinner-overview-actions"><button type="button" onClick={() => { setCreatedInvite(invite); setCreatedInviteUrl(`${PUBLIC_SITE_ORIGIN}/invite/${invite.token}`); if (invite.mode === "shared" && !invite.sharedOrderId) setSharedSubmitInviteId(invite.id); setChefView("invitations"); void loadInvites(); }}>管理饭局</button><a href={`/invite/${invite.token}`} target="_blank" rel="noreferrer">预览饭局</a><button type="button" className="quiet" onClick={() => void shareInvite(invite)}>分享</button><button type="button" className="quiet" onClick={() => void generateInviteQr(invite)}>二维码</button></div>
                       </article>
@@ -3285,7 +3358,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               <div className="invite-list panel">
                 <div className="panel-title"><div><span>SHARED DINNERS</span><h2>我的共享饭局</h2></div><small>{invites.length} 场</small></div>
                 {invites.length === 0 ? <div className="empty"><span>💌</span><strong>还没有共享饭局</strong><p>点击上方“一键生成共享饭局”，就能得到一条可发给所有朋友的链接。</p></div> : <div className="invite-cards">{invites.map((invite) => <article className={`invite-card theme-${invite.theme}${invite.active ? "" : " inactive"}`} key={invite.id}>
-                    <div className="invite-card-head"><span>{invite.mealDate}</span><em>{invite.mode === "shared" ? "多人共享" : "单人邀请"} · {invite.sharedOrderId ? "已提交成单" : invite.active ? "邀请中" : "已结束"}</em></div>
+                    <div className="invite-card-head"><span>{invite.mealDate}{invite.passcode ? <strong className="invite-passcode-tag">暗号 {invite.passcode}</strong> : null}</span><em>{invite.mode === "shared" ? "多人共享" : "单人邀请"} · {invite.sharedOrderId ? "已提交成单" : invite.active ? "邀请中" : "已结束"}</em></div>
                     <h3>{invite.title}</h3>{invite.active && <label>饭局日期<input type="date" defaultValue={invite.mealDate} key={invite.mealDate} onBlur={event => { if (event.target.value !== invite.mealDate) void changeInviteDate(invite, event.target.value); }} /></label>}<p>{invite.message || "菜我来做，你只管来。"}</p>
                     {invite.mode === "shared" && invite.sharedSummary ? (
                       <div className="invite-shared-live">
@@ -3439,9 +3512,57 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 {isSharedChef ? "主厨确认并提交菜单" : "把这顿饭约起来"} <span>→</span>
               </button>
             )}
+            {activeInvite?.mode !== "shared" && (
+              <button
+                type="button"
+                className="cart-passcode-link"
+                onClick={() => {
+                  setCartOpen(false);
+                  setPasscodeModalOpen(true);
+                }}
+              >
+                和朋友凑一桌？输入 4 位日期暗号合并菜单 →
+              </button>
+            )}
           </aside>
         </div>
       )}
+
+      {passcodeModalOpen && (() => {
+        const preview = parseDinnerPasscode(passcodeInput);
+        return (
+          <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && setPasscodeModalOpen(false)}>
+            <form className="checkout-card passcode-dialog" role="dialog" aria-modal="true" aria-label="输入饭局暗号" onSubmit={(event) => void submitDinnerPasscode(event)}>
+              <button type="button" className="close" onClick={() => setPasscodeModalOpen(false)} aria-label="关闭">×</button>
+              <span className="eyebrow">SHARED DINNER PASSCODE</span>
+              <h2>输入饭局暗号</h2>
+              <label>
+                <span>4 位日期（如 1205）</span>
+                <input
+                  className="passcode-input"
+                  name="passcode"
+                  inputMode="numeric"
+                  pattern="\d{4}"
+                  maxLength={4}
+                  autoFocus
+                  placeholder="1205"
+                  value={passcodeInput}
+                  onChange={(event) => setPasscodeInput(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                  required
+                />
+              </label>
+              {(preview || passcodeInput.length === 4) && (
+                <p className={`passcode-preview${preview ? " valid" : ""}`}>
+                  {preview ? `${preview.monthDayLabel}（${preview.mealDate}）` : "无效日期，请重新输入"}
+                </p>
+              )}
+              <button type="submit" className="primary-button" disabled={passcodeSubmitting || !preview}>
+                {passcodeSubmitting ? "正在进入…" : "进入共享饭局"} <span>→</span>
+              </button>
+            </form>
+          </div>
+        );
+      })()}
 
       {checkoutOpen && (
         <div className="overlay checkout-overlay">

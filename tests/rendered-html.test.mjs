@@ -215,6 +215,9 @@ test("ships the private menu and chef workflow", async () => {
   assert.match(page, /handleChefSubmitUnlockTap/);
   assert.match(page, /chef-shared-manage-panel/);
   assert.match(page, /shared-chef-banner/);
+  assert.match(page, /v2-passcode-trigger/);
+  assert.match(page, /\/api\/invites\/passcode/);
+  assert.match(page, /invite-passcode-tag/);
   assert.match(page, /\(isSharedChef \|\| guestSubmitUnlocked\) && !sharedDinner\.orderToken/);
   assert.match(page, /onClick=\{handleInviteLogoTap\}/);
   assert.match(page, /isSharedInvite \? \(sharedAggregatePortionCount > 0/);

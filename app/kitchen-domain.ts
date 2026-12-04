@@ -9,6 +9,38 @@ export function validMealDate(value: string) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+export function passcodeFromMealDate(mealDate: string) {
+  if (!validMealDate(mealDate)) return "";
+  return `${mealDate.slice(5, 7)}${mealDate.slice(8, 10)}`;
+}
+
+/** Parse a 4-digit MMDD dinner passcode into a valid YYYY-MM-DD mealDate (rolling to next year if > 7 days in the past). */
+export function parseDinnerPasscode(input: string, todayStr = kitchenDate()): { passcode: string; mealDate: string; monthDayLabel: string } | null {
+  const code = input.trim();
+  if (!/^\d{4}$/.test(code)) return null;
+  const month = Number(code.slice(0, 2));
+  const day = Number(code.slice(2, 4));
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const baseYear = Number(todayStr.slice(0, 4)) || new Date().getUTCFullYear();
+  const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+  const mm = code.slice(0, 2);
+  const dd = code.slice(2, 4);
+
+  let chosen = "";
+  for (let offset = 0; offset <= 4; offset++) {
+    const candidate = `${baseYear + offset}-${mm}-${dd}`;
+    if (!validMealDate(candidate)) continue;
+    const candidateMs = Date.parse(`${candidate}T00:00:00Z`);
+    if (offset === 0 && Number.isFinite(todayMs) && candidateMs < todayMs - 7 * 86400_000) {
+      continue;
+    }
+    chosen = candidate;
+    break;
+  }
+  if (!chosen) return null;
+  return { passcode: code, mealDate: chosen, monthDayLabel: `${month}月${day}日` };
+}
+
 export function courseForRecipe(dish?: { name: string; category: string }): "starter" | "main" | "staple" | "soup" {
   const category = dish?.category || "";
   const name = dish?.name || "";

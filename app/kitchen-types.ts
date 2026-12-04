@@ -96,6 +96,7 @@ export type DinnerInvite = {
   dishIds: string[];
   recommendedDishIds: string[];
   mode: "single" | "shared";
+  passcode?: string;
   sharedOrderId?: string;
   sharedSummary?: SharedSummary;
   active: boolean;

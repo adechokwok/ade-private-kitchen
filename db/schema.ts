@@ -92,6 +92,7 @@ export const dinnerInvites = sqliteTable("dinner_invites", {
   dishIds: text("dish_ids").notNull().default("[]"),
   recommendedDishIds: text("recommended_dish_ids").notNull().default("[]"),
   mode: text("mode", { enum: ["single", "shared"] }).notNull().default("single"),
+  passcode: text("passcode").notNull().default(""),
   sharedOrderId: text("shared_order_id").notNull().default(""),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   active: integer("active").notNull().default(1),

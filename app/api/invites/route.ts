@@ -1,5 +1,5 @@
 import { withDataWrite } from "../../../storage/maintenance";
-import { kitchenDate, validMealDate } from "../../kitchen-domain";
+import { kitchenDate, passcodeFromMealDate, validMealDate } from "../../kitchen-domain";
 import { desc, eq } from "drizzle-orm";
 import { ensureDinnerInvitesSchema, ensureMenuLibrary, ensureOrdersSchema, getDb, getSqlite } from "../../../db";
 import { customDishes, dinnerInviteGuests, dinnerInviteSelections, dinnerInvites, dinnerJournals, orders } from "../../../db/schema";
@@ -77,7 +77,8 @@ async function handlePOST(request: Request) {
   await ensureDinnerInvitesSchema();
   const id = crypto.randomUUID();
   const token = crypto.randomUUID().replaceAll("-", "");
-  const [invite] = await getDb().insert(dinnerInvites).values({ id, token, title, message, mealDate, theme, mode, dishIds: JSON.stringify(allowed), recommendedDishIds: JSON.stringify(recommendedDishIds.filter((id) => allowed.includes(id))), updatedAt: new Date().toISOString() }).returning();
+  const passcode = mode === "shared" ? passcodeFromMealDate(mealDate) : "";
+  const [invite] = await getDb().insert(dinnerInvites).values({ id, token, title, message, mealDate, theme, mode, passcode, dishIds: JSON.stringify(allowed), recommendedDishIds: JSON.stringify(recommendedDishIds.filter((id) => allowed.includes(id))), updatedAt: new Date().toISOString() }).returning();
   return Response.json({ invite: presentInvite(invite) }, { status: 201 });
 }
 
@@ -95,7 +96,8 @@ async function handlePATCH(request: Request) {
     const order = existing.sharedOrderId ? getDb().select().from(orders).where(eq(orders.id, existing.sharedOrderId)).get() : undefined;
     if ((payload.active === true || typeof payload.mealDate === "string") && existing.sharedOrderId && (!order || order.archivedAt || ["done", "cancelled"].includes(order.status))) return Response.json({ error: "这场饭局已经结束，请新建邀请" }, { status: 409 });
     if (typeof payload.mealDate === "string" && order) getDb().update(orders).set({ mealDate: payload.mealDate }).where(eq(orders.id, order.id)).run();
-    const invite = getDb().update(dinnerInvites).set({ ...(typeof payload.active === "boolean" ? { active: payload.active ? 1 : 0 } : {}), ...(typeof payload.mealDate === "string" ? { mealDate: payload.mealDate } : {}), updatedAt: new Date().toISOString() }).where(eq(dinnerInvites.id, id)).returning().get();
+    const nextPasscode = typeof payload.mealDate === "string" && existing.mode === "shared" ? passcodeFromMealDate(payload.mealDate) : undefined;
+    const invite = getDb().update(dinnerInvites).set({ ...(typeof payload.active === "boolean" ? { active: payload.active ? 1 : 0 } : {}), ...(typeof payload.mealDate === "string" ? { mealDate: payload.mealDate } : {}), ...(nextPasscode !== undefined ? { passcode: nextPasscode } : {}), updatedAt: new Date().toISOString() }).where(eq(dinnerInvites.id, id)).returning().get();
     return Response.json({ invite: presentInvite(invite) });
   })();
 }

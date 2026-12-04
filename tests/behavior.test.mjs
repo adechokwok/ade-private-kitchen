@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const source = await readFile(new URL("../app/kitchen-domain.ts", import.meta.url), "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-const { kitchenDate, validMealDate, courseForRecipe, procurementKey } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const { kitchenDate, validMealDate, passcodeFromMealDate, parseDinnerPasscode, courseForRecipe, procurementKey } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 const unitSource = await readFile(new URL("../app/ingredient-units.ts", import.meta.url), "utf8");
 const unitJs = ts.transpileModule(unitSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { normalizeIngredientAmount, displayIngredientAmount } = await import("data:text/javascript;base64," + Buffer.from(unitJs).toString("base64"));
@@ -47,6 +47,11 @@ test("calendar, course labels and procurement demand identities", () => {
   assert.equal(kitchenDate(new Date("2026-09-18T17:00:00Z")), "2026-09-19");
   assert.equal(validMealDate("2026-02-31"), false);
   assert.equal(validMealDate("2028-02-29"), true);
+  assert.equal(passcodeFromMealDate("2026-12-05"), "1205");
+  assert.equal(parseDinnerPasscode("0230", "2026-12-04"), null);
+  assert.equal(parseDinnerPasscode("9999", "2026-12-04"), null);
+  assert.equal(parseDinnerPasscode("1205", "2026-12-04")?.mealDate, "2026-12-05");
+  assert.equal(parseDinnerPasscode("0102", "2026-12-04")?.mealDate, "2027-01-02");
   for (const name of ["糖醋排骨", "蒜蓉粉丝虾", "清炒白菜"]) assert.equal(courseForRecipe({ name, category: "家常热炒" }), "main");
   assert.equal(courseForRecipe({ name: "酸辣汤", category: "" }), "soup");
   assert.equal(courseForRecipe({ name: "牛肉炒饭", category: "" }), "staple");
@@ -345,6 +350,55 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     const statusRes = await api("/api/order-status/" + g2AfterSubmit.orderToken);
     assert.equal(statusRes.status, 200);
     assert.equal(statusRes.data.order.guestCount, 4);
+  });
+  await t.test("4-digit date passcode creates once, merges concurrently, syncs with chef invites, and respects rest mode", async () => {
+    // 1. Invalid passcodes rejected
+    assert.equal((await api("/api/invites/passcode", { passcode: "0230" })).status, 400);
+    assert.equal((await api("/api/invites/passcode", { passcode: "12" })).status, 400);
+    assert.equal((await api("/api/invites/passcode", { passcode: "abcd" })).status, 400);
+
+    // 2. Rest mode blocks creating a brand-new passcode dinner
+    assert.equal((await api("/api/kitchen-status", { open: false }, true)).status, 200);
+    try {
+      assert.equal((await api("/api/invites/passcode", { passcode: "1220" })).status, 409);
+    } finally {
+      assert.equal((await api("/api/kitchen-status", { open: true }, true)).status, 200);
+    }
+
+    // 3. Five guests entering "1220" concurrently create exactly ONE shared dinner
+    const concurrent = await Promise.all(Array.from({ length: 5 }, () => api("/api/invites/passcode", { passcode: "1220" })));
+    assert.ok(concurrent.every((res) => res.status === 200 || res.status === 201));
+    assert.equal(concurrent.filter((res) => res.data.created === true).length, 1);
+    assert.equal(concurrent.filter((res) => res.data.created === false).length, 4);
+    const sharedToken = concurrent[0].data.invite.token;
+    const sharedId = concurrent[0].data.invite.id;
+    assert.ok(concurrent.every((res) => res.data.invite.token === sharedToken));
+    assert.equal(concurrent[0].data.invite.passcode, "1220");
+
+    // 4. Guests join and pick dishes, Chef sees passcode + live summary in /api/invites
+    const g1 = await api("/api/invites/" + sharedToken, { action: "join", displayName: "暗号甲" });
+    assert.equal(g1.status, 200);
+    assert.equal((await api("/api/invites/" + sharedToken, { action: "set-selection", guestToken: g1.data.guestToken, dishId: dish.id, quantity: 2 })).status, 200);
+    const chefList = await api("/api/invites", undefined, true);
+    const foundInChef = chefList.data.invites.find((item) => item.id === sharedId);
+    assert.equal(foundInChef?.passcode, "1220");
+    assert.equal(foundInChef?.sharedSummary?.aggregate.find((item) => item.dishId === dish.id)?.quantity, 2);
+
+    // 5. Chef manual quickCreate automatically gets 4-digit passcode and web guest merges into it
+    const manual = await api("/api/invites", { quickCreate: true, mealDate: "2026-12-25" }, true);
+    assert.equal(manual.status, 201);
+    assert.equal(manual.data.invite.passcode, "1225");
+    const mergedIntoManual = await api("/api/invites/passcode", { passcode: "1225" });
+    assert.equal(mergedIntoManual.status, 200);
+    assert.equal(mergedIntoManual.data.created, false);
+    assert.equal(mergedIntoManual.data.invite.token, manual.data.invite.token);
+
+    // 6. Ending the "1220" dinner allows a future "1220" to start a brand-new dinner
+    assert.equal((await api("/api/invites", { id: sharedId, active: false }, true, "PATCH")).status, 200);
+    const reopened = await api("/api/invites/passcode", { passcode: "1220" });
+    assert.equal(reopened.status, 201);
+    assert.equal(reopened.data.created, true);
+    assert.notEqual(reopened.data.invite.id, sharedId);
   });
   await t.test("shared submissions preserve dietary notes and basic dinner information", async () => {
     original = await invite(); await select(original);
