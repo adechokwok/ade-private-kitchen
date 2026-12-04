@@ -112,7 +112,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     if (mode !== "menu") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("stage") === "order" || params.get("add") === "1") {
-      setGuestStage("order");
+      const id = window.requestAnimationFrame(() => setGuestStage("order"));
+      return () => window.cancelAnimationFrame(id);
     }
   }, [mode]);
   const [orderSearchOpen, setOrderSearchOpen] = useState(false);
