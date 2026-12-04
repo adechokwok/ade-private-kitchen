@@ -1,6 +1,13 @@
 import Home from "../../page";
 
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
-  return <Home initialInviteToken={token} />;
+export default async function InvitePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ stage?: string; add?: string }>;
+}) {
+  const [{ token }, sp] = await Promise.all([params, searchParams]);
+  const initialStage = sp.stage === "order" || sp.add === "1" ? "order" : "story";
+  return <Home initialInviteToken={token} initialStage={initialStage} />;
 }

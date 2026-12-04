@@ -87,7 +87,7 @@ import type {
   StatusUpdateDraft,
 } from "./kitchen-types";
 
-export default function Home({ initialMode = "menu", chefUser = "", initialInviteToken = "", showChefLogout = true }: { initialMode?: "menu" | "chef"; chefUser?: string; initialInviteToken?: string; showChefLogout?: boolean }) {
+export default function Home({ initialMode = "menu", chefUser = "", initialInviteToken = "", initialStage = "story", showChefLogout = true }: { initialMode?: "menu" | "chef"; chefUser?: string; initialInviteToken?: string; initialStage?: "story" | "order"; showChefLogout?: boolean }) {
   const dishFormRef = useRef<HTMLFormElement>(null);
   const dishGridRef = useRef<HTMLDivElement>(null);
   const pantryBoxRef = useRef<HTMLDivElement>(null);
@@ -107,7 +107,14 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [guestSubmitUnlockedFor, setGuestSubmitUnlockedFor] = useState("");
   const guestSubmitUnlocked = Boolean(initialInviteToken && guestSubmitUnlockedFor === initialInviteToken);
   const mode = initialMode;
-  const [guestStage, setGuestStage] = useState<"story" | "order">("story");
+  const [guestStage, setGuestStage] = useState<"story" | "order">(initialStage);
+  useEffect(() => {
+    if (mode !== "menu") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("stage") === "order" || params.get("add") === "1") {
+      setGuestStage("order");
+    }
+  }, [mode]);
   const [orderSearchOpen, setOrderSearchOpen] = useState(false);
   const [featuredExpanded, setFeaturedExpanded] = useState(false);
   const [collapsedMenuCategories, setCollapsedMenuCategories] = useState<Record<string, boolean>>({});
@@ -191,6 +198,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [passcodeModalOpen, setPasscodeModalOpen] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState("");
   const [passcodeSubmitting, setPasscodeSubmitting] = useState(false);
+  const [leavingSharedDinner, setLeavingSharedDinner] = useState(false);
   const [orderSuccessOpen, setOrderSuccessOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [orderPendingDelete, setOrderPendingDelete] = useState<Order | null>(null);
@@ -1059,11 +1067,37 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       setPasscodeModalOpen(false);
       setCartOpen(false);
       setPasscodeInput("");
-      window.location.assign(`/invite/${data.invite.token}`);
+      window.location.assign(`/invite/${data.invite.token}?stage=order`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "进入暗号饭局失败，请稍后重试");
     } finally {
       setPasscodeSubmitting(false);
+    }
+  };
+
+  const leaveSharedDinner = async () => {
+    if (!activeInvite || activeInvite.mode !== "shared" || leavingSharedDinner) return;
+    if (sharedDinner?.orderToken) {
+      setNotice("这桌菜单已经提交进厨房，不能再退出了");
+      return;
+    }
+    setLeavingSharedDinner(true);
+    try {
+      const response = await fetch(`/api/invites/${activeInvite.token}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "leave", guestToken: sharedDinner?.guestToken || "" }),
+      });
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!response.ok) throw new Error(data.error || "退出失败，请重试");
+      try {
+        window.localStorage.removeItem(sharedGuestStorageKey(activeInvite.token));
+        window.sessionStorage.removeItem(`ade-passcode-carry:${activeInvite.token}`);
+      } catch { /* ignore storage errors */ }
+      window.location.assign("/?stage=order");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "退出失败，请稍后重试");
+      setLeavingSharedDinner(false);
     }
   };
 
@@ -2622,7 +2656,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                   {brandedInvite ? brandedInvite.title : "今晚菜单"}
                 </button>
                 <div className="v2-header-right-tools">
-                  {!isSharedInvite && (
+                  {!isSharedInvite ? (
                     <button
                       type="button"
                       className="v2-passcode-trigger"
@@ -2631,7 +2665,16 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                     >
                       饭局暗号
                     </button>
-                  )}
+                  ) : (!sharedDinner?.orderToken && !isSharedChef) ? (
+                    <button
+                      type="button"
+                      className="v2-leave-shared-btn"
+                      disabled={leavingSharedDinner}
+                      onClick={() => void leaveSharedDinner()}
+                    >
+                      {leavingSharedDinner ? "退出中…" : "退出暗号点餐"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={`v2-search-toggle${orderSearchOpen || menuSearchQuery ? " active" : ""}`}

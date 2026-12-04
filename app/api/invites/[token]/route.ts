@@ -95,14 +95,34 @@ async function handlePOST(request: Request, context: { params: Promise<{ token: 
       const existing = invite.sharedOrderId ? db.select().from(orders).where(eq(orders.id, invite.sharedOrderId)).get() : undefined;
       if (invite.sharedOrderId && (!existing || existing.archivedAt || ["done", "cancelled"].includes(existing.status))) return Response.json({ error: "这场饭局已结束，不能再加菜" }, { status: 409 });
       const action = typeof payload.action === "string" ? payload.action : "join";
-      if (!["join", "set-selection", "submit", "chef-set-dish-total", "chef-set-guest-selection"].includes(action)) return Response.json({ error: "无效的操作" }, { status: 400 });
+      if (!["join", "set-selection", "submit", "leave", "chef-set-dish-total", "chef-set-guest-selection"].includes(action)) return Response.json({ error: "无效的操作" }, { status: 400 });
       const isChef = isChefRequest(request);
       const isChefEdit = action === "chef-set-dish-total" || action === "chef-set-guest-selection";
       if (isChefEdit && !isChef) return Response.json({ error: "只有主厨可以调整全桌菜单" }, { status: 401 });
       const chefSubmitting = action === "submit" && isChef;
       const kitchen = db.select().from(appSettings).where(eq(appSettings.key, "kitchen_open_v1")).get();
-      if (action !== "join" && !isChefEdit && kitchen?.value === "closed") return Response.json({ error: "阿德今天休息，等绿灯亮起再来点菜吧" }, { status: 409 });
+      if (action !== "join" && action !== "leave" && !isChefEdit && kitchen?.value === "closed") return Response.json({ error: "阿德今天休息，等绿灯亮起再来点菜吧" }, { status: 409 });
       let guestToken = typeof payload.guestToken === "string" ? payload.guestToken : "";
+
+      if (action === "leave") {
+        if (invite.sharedOrderId) {
+          return Response.json({ error: "这桌菜单已经提交进厨房，不能再退出了" }, { status: 409 });
+        }
+        const leavingGuest = guestToken
+          ? db.select().from(dinnerInviteGuests).where(and(eq(dinnerInviteGuests.inviteId, invite.id), eq(dinnerInviteGuests.guestToken, guestToken))).get()
+          : undefined;
+        if (leavingGuest) {
+          db.delete(dinnerInviteSelections).where(and(eq(dinnerInviteSelections.inviteId, invite.id), eq(dinnerInviteSelections.guestId, leavingGuest.id))).run();
+          db.delete(dinnerInviteGuests).where(eq(dinnerInviteGuests.id, leavingGuest.id)).run();
+        }
+        const remainingGuests = db.select({ id: dinnerInviteGuests.id }).from(dinnerInviteGuests).where(eq(dinnerInviteGuests.inviteId, invite.id)).all();
+        if (remainingGuests.length === 0) {
+          db.delete(dinnerInviteSelections).where(eq(dinnerInviteSelections.inviteId, invite.id)).run();
+          db.delete(dinnerInvites).where(eq(dinnerInvites.id, invite.id)).run();
+          return Response.json({ ok: true, left: true, deletedDinner: true });
+        }
+        return Response.json({ ok: true, left: true, deletedDinner: false });
+      }
 
       if (action === "chef-set-dish-total") {
         const dishId = typeof payload.dishId === "string" ? payload.dishId : "";

@@ -399,6 +399,36 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal(reopened.status, 201);
     assert.equal(reopened.data.created, true);
     assert.notEqual(reopened.data.invite.id, sharedId);
+
+    // 7. Leaving a passcode dinner: sole guest deletes the dinner; multi-guest only removes that person
+    const solo = await api("/api/invites/passcode", { passcode: "1228" });
+    assert.equal(solo.status, 201);
+    const soloUrl = "/api/invites/" + solo.data.invite.token;
+    const soloGuest = await api(soloUrl, { action: "join", displayName: "独行侠" });
+    assert.equal(soloGuest.status, 200);
+    assert.equal((await api(soloUrl, { action: "set-selection", guestToken: soloGuest.data.guestToken, dishId: dish.id, quantity: 1 })).status, 200);
+    const soloLeave = await api(soloUrl, { action: "leave", guestToken: soloGuest.data.guestToken });
+    assert.equal(soloLeave.status, 200);
+    assert.equal(soloLeave.data.deletedDinner, true);
+    assert.equal((await api(soloUrl)).status, 404);
+
+    const multi = await api("/api/invites/passcode", { passcode: "1229" });
+    assert.equal(multi.status, 201);
+    const multiUrl = "/api/invites/" + multi.data.invite.token;
+    const m1 = await api(multiUrl, { action: "join", displayName: "甲" });
+    const m2 = await api(multiUrl, { action: "join", displayName: "乙" });
+    assert.equal((await api(multiUrl, { action: "set-selection", guestToken: m1.data.guestToken, dishId: dish.id, quantity: 2 })).status, 200);
+    assert.equal((await api(multiUrl, { action: "set-selection", guestToken: m2.data.guestToken, dishId: dish.id, quantity: 1 })).status, 200);
+    const m1Leave = await api(multiUrl, { action: "leave", guestToken: m1.data.guestToken });
+    assert.equal(m1Leave.status, 200);
+    assert.equal(m1Leave.data.deletedDinner, false);
+    const afterM1Leave = (await api(multiUrl)).data.shared;
+    assert.deepEqual(afterM1Leave.guests.map((g) => g.displayName), ["乙"]);
+    assert.equal(afterM1Leave.aggregate.find((i) => i.dishId === dish.id)?.quantity, 1);
+    const m2Leave = await api(multiUrl, { action: "leave", guestToken: m2.data.guestToken });
+    assert.equal(m2Leave.status, 200);
+    assert.equal(m2Leave.data.deletedDinner, true);
+    assert.equal((await api(multiUrl)).status, 404);
   });
   await t.test("shared submissions preserve dietary notes and basic dinner information", async () => {
     original = await invite(); await select(original);

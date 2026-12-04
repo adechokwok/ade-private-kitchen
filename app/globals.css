@@ -4764,3 +4764,24 @@ p { text-wrap: pretty; }
   font-weight: 600;
   letter-spacing: 0.04em;
 }
+
+.v2-leave-shared-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(36, 31, 26, 0.22);
+  background: rgba(255, 253, 249, 0.85);
+  color: #5c4b3c;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.v2-leave-shared-btn:hover:not(:disabled) {
+  background: #eee6d8;
+  color: #241f1a;
+}
+.v2-leave-shared-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
