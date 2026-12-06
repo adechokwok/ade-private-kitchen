@@ -153,7 +153,7 @@ export function StoryPhotoCropDialog({
     };
   };
 
-  const onCornerPointerDown = (signX: number, signY: number) => (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const handleCornerPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, signX: number, signY: number) => {
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
@@ -251,7 +251,7 @@ export function StoryPhotoCropDialog({
             type="button"
             className="story-crop-handle nw"
             aria-label="左上角缩放"
-            onPointerDown={onCornerPointerDown(-1, -1)}
+            onPointerDown={(event) => handleCornerPointerDown(event, -1, -1)}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
@@ -260,7 +260,7 @@ export function StoryPhotoCropDialog({
             type="button"
             className="story-crop-handle ne"
             aria-label="右上角缩放"
-            onPointerDown={onCornerPointerDown(1, -1)}
+            onPointerDown={(event) => handleCornerPointerDown(event, 1, -1)}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
@@ -269,7 +269,7 @@ export function StoryPhotoCropDialog({
             type="button"
             className="story-crop-handle sw"
             aria-label="左下角缩放"
-            onPointerDown={onCornerPointerDown(-1, 1)}
+            onPointerDown={(event) => handleCornerPointerDown(event, -1, 1)}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
@@ -278,7 +278,7 @@ export function StoryPhotoCropDialog({
             type="button"
             className="story-crop-handle se"
             aria-label="右下角缩放"
-            onPointerDown={onCornerPointerDown(1, 1)}
+            onPointerDown={(event) => handleCornerPointerDown(event, 1, 1)}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
