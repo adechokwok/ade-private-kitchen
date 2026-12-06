@@ -5094,3 +5094,72 @@ p { text-wrap: pretty; }
   font-size: 12.5px;
   cursor: pointer;
 }
+
+/* ---------- Chef Workbench: Independent Featured Dish Order ---------- */
+.featured-order-list {
+  padding: 14px 20px 18px;
+  display: grid;
+  gap: 8px;
+}
+.featured-order-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #faf6ee;
+  border: 1px solid rgba(36, 31, 26, 0.08);
+}
+.featured-order-row.is-top {
+  background: rgba(154, 75, 42, 0.08);
+  border-color: rgba(154, 75, 42, 0.28);
+}
+.featured-order-rank {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(36, 31, 26, 0.08);
+  color: #5c4b3c;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.featured-order-row.is-top .featured-order-rank {
+  background: #241f1a;
+  color: #faf5ec;
+}
+.featured-order-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.featured-order-name strong {
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 15px;
+  color: #241f1a;
+}
+.featured-order-name small {
+  font-size: 11.5px;
+  color: #7c6f62;
+}
+.featured-order-actions {
+  display: inline-flex;
+  gap: 5px;
+}
+.featured-order-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(36, 31, 26, 0.16);
+  background: #fff;
+  color: #241f1a;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.featured-order-actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

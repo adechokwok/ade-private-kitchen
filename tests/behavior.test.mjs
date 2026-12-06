@@ -470,6 +470,18 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal(reset.status, 200);
     assert.equal(reset.data.gallery.dishDeck[0].url, "/story/story-wings.jpg");
   });
+  await t.test("chef can independently reorder featured dishes across categories", async () => {
+    const sample = menu.slice(0, 3).map((d) => d.id);
+    assert.ok(sample.length >= 2);
+    const desired = [sample[sample.length - 1], sample[0]];
+    assert.equal((await api("/api/dishes", { action: "reorder-featured", ids: desired }, false, "PATCH")).status, 401);
+    const saved = await api("/api/dishes", { action: "reorder-featured", ids: desired }, true, "PATCH");
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.data.featuredOrder, desired);
+    const dishesRes = await api("/api/dishes");
+    assert.equal(dishesRes.status, 200);
+    assert.deepEqual(dishesRes.data.featuredOrder, desired);
+  });
   await t.test("shared submissions preserve dietary notes and basic dinner information", async () => {
     original = await invite(); await select(original);
     assert.equal((await submit({ ...original, guestToken: "invalid" }, { note: "花生过敏，绝对不要放" })).status, 403);

@@ -70,7 +70,9 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   const recommendedDishIds = invite.mode === "shared"
     ? rows.filter((dish) => ids.includes(dish.id) && dish.featured).map((dish) => dish.id)
     : configuredRecommended;
-  const response: Record<string, unknown> = { invite: { ...invite, dishIds: ids, recommendedDishIds, active: true }, dishes, journal, categories };
+  const featuredOrderRow = await getDb().select().from(appSettings).where(eq(appSettings.key, "featured_dish_order_v1")).limit(1);
+  const featuredOrder = (parseList(featuredOrderRow[0]?.value || "[]") as unknown[]).filter((v): v is string => typeof v === "string" && v.length > 0);
+  const response: Record<string, unknown> = { invite: { ...invite, dishIds: ids, recommendedDishIds, active: true }, dishes, journal, categories, featuredOrder };
   if (invite.mode === "shared") {
     const guestToken = new URL(_request.url).searchParams.get("guestToken") || "";
     response.shared = buildSharedSnapshot(getDb(), invite, guestToken, isChefRequest(_request));

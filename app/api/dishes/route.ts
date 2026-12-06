@@ -2,8 +2,20 @@ import { createHash } from "node:crypto";
 import { withDataWrite } from "../../../storage/maintenance";
 import { eq, inArray, like } from "drizzle-orm";
 import { ensureCustomDishesSchema, ensureMenuLibrary, ensureOrdersSchema, getDb, getSqlite, getUploads, registerDishCategory } from "../../../db";
-import { customDishes, menuCategories, orders } from "../../../db/schema";
+import { appSettings, customDishes, menuCategories, orders } from "../../../db/schema";
 import { chefApiGuard, isChefRequest } from "../../chef-auth";
+
+const FEATURED_ORDER_KEY = "featured_dish_order_v1";
+
+function parseFeaturedOrder(raw?: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
 
 type IngredientInput = {
   name?: unknown;
@@ -130,11 +142,13 @@ function presentDish(row: typeof customDishes.$inferSelect) {
 
 export async function GET(request: Request) {
   try {
-    await ensureMenuLibrary();
-    const [rows, categoryRows] = await Promise.all([
+    await Promise.all([ensureMenuLibrary(), ensureOrdersSchema()]);
+    const [rows, categoryRows, featuredRow] = await Promise.all([
       getDb().select().from(customDishes),
       getDb().select().from(menuCategories),
+      getDb().select().from(appSettings).where(eq(appSettings.key, FEATURED_ORDER_KEY)).limit(1),
     ]);
+    const featuredOrder = parseFeaturedOrder(featuredRow[0]?.value);
     const categoryOrder = new Map(categoryRows.map((category) => [category.name, category.sortOrder]));
     rows.sort((left, right) => Number(right.active) - Number(left.active)
       || (categoryOrder.get(left.category) ?? Number.MAX_SAFE_INTEGER) - (categoryOrder.get(right.category) ?? Number.MAX_SAFE_INTEGER)
@@ -148,7 +162,7 @@ export async function GET(request: Request) {
       flavor: "", minutes: 0, baseServings: 4, ingredients: [], steps: [], source: "",
       featured: dish.featured, available: dish.available, soldOut: dish.soldOut, seasons: [], occasions: [], dietary: dish.dietary, sortOrder: dish.sortOrder,
     }));
-    const payload = JSON.stringify({ dishes });
+    const payload = JSON.stringify({ dishes, featuredOrder });
     const etag = `W/"dishes-${fullAccess ? "chef" : "guest"}-${createHash("sha256").update(payload).digest("base64url").slice(0, 24)}"`;
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
     return new Response(payload, { headers: { "content-type": "application/json; charset=utf-8", etag, "cache-control": "private, no-cache" } });
@@ -307,10 +321,20 @@ async function handlePATCH(request: Request) {
   const denied = chefApiGuard(request);
   if (denied) return denied;
   try {
-    const payload = await request.json() as { id?: unknown; ids?: unknown; category?: unknown; active?: unknown; featured?: unknown; available?: unknown; soldOut?: unknown; sortOrder?: unknown; move?: unknown };
+    const payload = await request.json() as { action?: unknown; id?: unknown; ids?: unknown; category?: unknown; active?: unknown; featured?: unknown; available?: unknown; soldOut?: unknown; sortOrder?: unknown; move?: unknown };
     const ids = Array.isArray(payload.ids)
       ? Array.from(new Set(payload.ids.filter((value): value is string => typeof value === "string" && value.length > 0))).slice(0, 500)
       : [];
+    if (payload.action === "reorder-featured") {
+      await ensureOrdersSchema();
+      const ordered = ids.slice(0, 100);
+      const serialized = JSON.stringify(ordered);
+      await getDb()
+        .insert(appSettings)
+        .values({ key: FEATURED_ORDER_KEY, value: serialized })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value: serialized } });
+      return Response.json({ ok: true, featuredOrder: ordered });
+    }
     const category = typeof payload.category === "string" ? payload.category.trim().slice(0, 30) : "";
     if (ids.length || category) {
       if (!ids.length || !category) return Response.json({ error: "请选择菜品和目标大类" }, { status: 400 });

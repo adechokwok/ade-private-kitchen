@@ -130,6 +130,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [imageLightboxDish, setImageLightboxDish] = useState<Dish | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [customDishes, setCustomDishes] = useState<ManagedDish[]>([]);
+  const [featuredOrder, setFeaturedOrder] = useState<string[]>([]);
+  const [featuredOrderSaving, setFeaturedOrderSaving] = useState(false);
   const [managedCategories, setManagedCategories] = useState<MenuCategory[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
   const [pantryOpen, setPantryOpen] = useState(false);
@@ -387,11 +389,20 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const filteredDishes = activeCategory === "全部"
     ? searchedDishes
     : searchedDishes.filter((dish) => dish.category === activeCategory);
+  const featuredRank = useMemo(() => new Map(featuredOrder.map((id, idx) => [id, idx])), [featuredOrder]);
   const recommendedDishes = useMemo(() => {
-    const featured = allDishes.filter((dish) => dish.featured);
+    const featured = allDishes
+      .filter((dish) => dish.featured)
+      .sort((a, b) => (featuredRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (featuredRank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
     if (!menuDietaryFilter) return featured;
     return featured.filter((dish) => cleanGuestDietaryTags(dish.dietary).includes(menuDietaryFilter));
-  }, [allDishes, menuDietaryFilter]);
+  }, [allDishes, featuredRank, menuDietaryFilter]);
+  const orderedFeaturedRecipes = useMemo(
+    () => customDishes
+      .filter((dish) => dish.active !== false && dish.featured)
+      .sort((a, b) => (featuredRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (featuredRank.get(b.id) ?? Number.MAX_SAFE_INTEGER)),
+    [customDishes, featuredRank],
+  );
   const managedCategoryEmoji = useMemo(() => Object.fromEntries(managedCategories.map((category) => [category.name, category.emoji || categoryEmoji[category.name] || "•"])), [managedCategories]);
   const categorizedMenuGroups = useMemo(() => {
     if (activeCategory !== "全部") {
@@ -881,14 +892,46 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         headers: dishesEtagRef.current ? { "if-none-match": dishesEtagRef.current } : {},
       });
       if (response.status === 304) return;
-      const data = await response.json() as { dishes?: ManagedDish[]; error?: string };
+      const data = await response.json() as { dishes?: ManagedDish[]; featuredOrder?: string[]; error?: string };
       if (!response.ok) throw new Error(data.error || "菜单加载失败");
       dishesEtagRef.current = response.headers.get("etag") || "";
       setCustomDishes(data.dishes || []);
+      if (Array.isArray(data.featuredOrder)) setFeaturedOrder(data.featuredOrder);
       setMenuLoadState("ready");
     } catch (error) {
       setMenuLoadState("error");
       setNotice(error instanceof Error ? error.message : "菜单加载失败");
+    }
+  };
+
+  const reorderFeaturedDish = async (dishId: string, action: "top" | "up" | "down") => {
+    if (featuredOrderSaving) return;
+    const ids = orderedFeaturedRecipes.map((dish) => dish.id);
+    const index = ids.indexOf(dishId);
+    if (index < 0) return;
+    const targetIndex = action === "top" ? 0 : action === "up" ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= ids.length || targetIndex === index) return;
+    const nextIds = [...ids];
+    const [moved] = nextIds.splice(index, 1);
+    nextIds.splice(targetIndex, 0, moved);
+    setFeaturedOrder(nextIds);
+    setFeaturedOrderSaving(true);
+    try {
+      const response = await fetch("/api/dishes", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "reorder-featured", ids: nextIds }),
+      });
+      const data = await response.json().catch(() => ({})) as { featuredOrder?: string[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "推荐排序保存失败");
+      dishesEtagRef.current = "";
+      if (Array.isArray(data.featuredOrder)) setFeaturedOrder(data.featuredOrder);
+      setNotice(action === "top" ? "已置顶为主厨招牌 TOP 1" : "主厨推荐顺序已更新");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "推荐排序保存失败");
+      void loadDishes();
+    } finally {
+      setFeaturedOrderSaving(false);
     }
   };
 
@@ -1155,12 +1198,13 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       try { guestToken = window.localStorage.getItem(sharedGuestStorageKey(token)) || ""; } catch { /* 无痕模式仍可临时加入 */ }
       const response = await fetch(`/api/invites/${token}${guestToken ? `?guestToken=${encodeURIComponent(guestToken)}` : ""}`, { cache: "no-store", headers: inviteEtagRef.current ? { "if-none-match": inviteEtagRef.current } : {} });
       if (response.status === 304) return;
-      const data = await response.json() as { invite?: DinnerInvite; dishes?: ManagedDish[]; categories?: MenuCategory[]; shared?: SharedDinner; error?: string };
+      const data = await response.json() as { invite?: DinnerInvite; dishes?: ManagedDish[]; categories?: MenuCategory[]; featuredOrder?: string[]; shared?: SharedDinner; error?: string };
       if (!response.ok || !data.invite) throw new Error(data.error || "邀请加载失败");
       setActiveInvite(data.invite);
       inviteEtagRef.current = response.headers.get("etag") || "";
       setManagedCategories(data.categories || []);
       setCustomDishes(data.dishes || []);
+      if (Array.isArray(data.featuredOrder)) setFeaturedOrder(data.featuredOrder);
       setMenuLoadState("ready");
       if (data.shared) {
         setSharedDinner(data.shared);
@@ -3239,6 +3283,31 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 <div className="panel-title"><div><span>MENU TYPES</span><h2>菜品类型管理</h2></div><small>新增 · 改名 · 排序 · 删除</small></div>
                 <div className="category-manager-body"><form onSubmit={addCategory}><input className="category-new-emoji" name="emoji" maxLength={16} placeholder="Emoji" aria-label="新分类 Emoji" /><input name="name" maxLength={30} required placeholder="新增类型，例如：烧烤" /><button>＋ 添加类型</button></form><p className="category-emoji-help">每个大类都可以填一个 Emoji；删除大类只会把其中菜品移到“未分类”，不会删除菜谱。</p><div className="category-manager-list">{managedCategories.map((category, index) => <div key={category.id}><label className="category-emoji-editor"><span>图标</span><input key={`${category.id}-${category.emoji}`} defaultValue={category.emoji || ""} maxLength={16} placeholder={categoryEmoji[category.name] || "•"} aria-label={`${category.name}的 Emoji 图标`} onBlur={(event) => updateCategoryEmoji(category, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label><span>{category.name}<small>{customDishes.filter((dish) => dish.category === category.name).length} 道</small></span><div><button type="button" onClick={() => moveCategory(category, -1)} disabled={index === 0} aria-label={`上移${category.name}`}>↑</button><button type="button" onClick={() => moveCategory(category, 1)} disabled={index === managedCategories.length - 1} aria-label={`下移${category.name}`}>↓</button><button type="button" onClick={() => renameCategory(category)}>改名</button><button type="button" className="danger" onClick={() => deleteCategory(category)} disabled={category.name === "未分类"}>{category.name === "未分类" ? "保留" : "删除"}</button></div></div>)}</div></div>
               </section>
+
+              {orderedFeaturedRecipes.length > 0 && (
+                <section className="featured-order-manager panel">
+                  <div className="panel-title">
+                    <div><span>FEATURED ORDER</span><h2>主厨推荐排序（{orderedFeaturedRecipes.length} 道）</h2></div>
+                    <small>{featuredOrderSaving ? "保存中…" : "独立于分类顺序 · 第 1 位显示为 TOP 1 大图"}</small>
+                  </div>
+                  <div className="featured-order-list">
+                    {orderedFeaturedRecipes.map((dish, index) => (
+                      <div className={`featured-order-row${index === 0 ? " is-top" : ""}`} key={dish.id}>
+                        <span className="featured-order-rank">{index === 0 ? "TOP 1 大图" : `#${index + 1}`}</span>
+                        <div className="featured-order-name">
+                          <strong>{dish.name}</strong>
+                          <small>{dish.category}</small>
+                        </div>
+                        <div className="featured-order-actions">
+                          <button type="button" disabled={index === 0 || featuredOrderSaving} onClick={() => void reorderFeaturedDish(dish.id, "top")}>置顶</button>
+                          <button type="button" disabled={index === 0 || featuredOrderSaving} onClick={() => void reorderFeaturedDish(dish.id, "up")} aria-label={`上移${dish.name}`}>↑</button>
+                          <button type="button" disabled={index === orderedFeaturedRecipes.length - 1 || featuredOrderSaving} onClick={() => void reorderFeaturedDish(dish.id, "down")} aria-label={`下移${dish.name}`}>↓</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <div className="manager-grid">
               <section className="managed-menu panel" aria-labelledby="recipe-library-title">
