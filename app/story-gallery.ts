@@ -17,12 +17,12 @@ export const DEFAULT_STORY_GALLERY: StoryGalleryConfig = {
   heroImage: {
     id: "hero-plating",
     url: "/story/hero-plating.jpg",
-    objectPosition: "center 24%",
+    objectPosition: "center",
   },
   chefPortrait: {
     id: "chef-portrait-film",
     url: "/story/chef-portrait-film.jpg",
-    objectPosition: "center 20%",
+    objectPosition: "center",
   },
   dishDeck: [
     { id: "dish-wings", url: "/story/story-wings.jpg" },
@@ -46,8 +46,8 @@ export const DEFAULT_STORY_GALLERY: StoryGalleryConfig = {
 };
 
 export const BUILTIN_STORY_PRESETS: Array<{ label: string; url: string; objectPosition?: string }> = [
-  { label: "主厨专注摆盘（默认首图）", url: "/story/hero-plating.jpg", objectPosition: "center 24%" },
-  { label: "主厨暖调半身照（默认形象照）", url: "/story/chef-portrait-film.jpg", objectPosition: "center 20%" },
+  { label: "主厨专注摆盘（默认首图）", url: "/story/hero-plating.jpg", objectPosition: "center" },
+  { label: "主厨暖调半身照（默认形象照）", url: "/story/chef-portrait-film.jpg", objectPosition: "center" },
   { label: "原首图 · 慢炖牛肉锅", url: "/story/hero-pot.jpg", objectPosition: "center 34%" },
   { label: "原形象照 · 胶片人像", url: "/story/chef-ade.jpg", objectPosition: "center" },
   { label: "火腿奶酪手部特写", url: "/story/story-ham-hands.jpg" },
