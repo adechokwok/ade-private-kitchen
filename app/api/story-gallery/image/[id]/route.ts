@@ -1,6 +1,4 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { getUploadsDir } from "../../../../../storage/paths";
+import { getUploads } from "../../../../../storage/uploads";
 
 const VALID_ID = /^[a-f0-9]{16,32}\.(jpg|png|webp)$/;
 
@@ -15,18 +13,16 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!VALID_ID.test(id)) {
     return new Response("Not Found", { status: 404 });
   }
-  try {
-    const filePath = path.join(getUploadsDir(), "story-gallery", id);
-    const bytes = await readFile(filePath);
-    const ext = id.split(".").pop() || "jpg";
-    return new Response(bytes, {
-      status: 200,
-      headers: {
-        "content-type": mimeForExt(ext),
-        "cache-control": "public, max-age=31536000, immutable",
-      },
-    });
-  } catch {
+  const stored = await getUploads().get(`story-gallery/${id}`);
+  if (!stored) {
     return new Response("Not Found", { status: 404 });
   }
+  const ext = id.split(".").pop() || "jpg";
+  const headers = new Headers({
+    "content-type": mimeForExt(ext),
+    "cache-control": "public, max-age=31536000, immutable",
+  });
+  stored.writeHttpMetadata(headers);
+  if (stored.httpEtag) headers.set("etag", stored.httpEtag);
+  return new Response(new Uint8Array(stored.body), { status: 200, headers });
 }

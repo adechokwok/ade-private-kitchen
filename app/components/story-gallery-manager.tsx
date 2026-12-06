@@ -9,8 +9,17 @@ import {
   type StoryGalleryConfig,
   type StoryPhotoItem,
 } from "../story-gallery";
+import { autoCropImageTo4x5File, StoryPhotoCropDialog } from "./story-photo-crop-dialog";
 
 type DeckKey = "dishDeck" | "kitchenDeck";
+
+type CropQueueState = {
+  files: File[];
+  index: number;
+  title: string;
+  collected: StoryPhotoItem[];
+  onDone: (items: StoryPhotoItem[]) => Promise<void>;
+};
 
 export function StoryGalleryManager({
   dishes,
@@ -23,8 +32,9 @@ export function StoryGalleryManager({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selectedDishUrl, setSelectedDishUrl] = useState("");
+  const [cropQueue, setCropQueue] = useState<CropQueueState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadHandlerRef = useRef<((files: FileList) => Promise<void>) | null>(null);
+  const pickHandlerRef = useRef<((files: FileList) => void) | null>(null);
 
   const dishesWithPhoto = dishes.filter((dish) => dish.active !== false && Boolean(dish.imageUrl));
 
@@ -55,7 +65,10 @@ export function StoryGalleryManager({
         body: JSON.stringify({ gallery: next }),
       });
       const data = await response.json().catch(() => ({})) as { gallery?: unknown; error?: string };
-      if (!response.ok || !data.gallery) throw new Error(data.error || "保存失败，请重试");
+      if (!response.ok || !data.gallery) {
+        if (response.status === 401) throw new Error("主厨登录已过期，请刷新页面重新登录");
+        throw new Error(data.error || "保存失败，请重试");
+      }
       setGallery(normalizeStoryGalleryConfig(data.gallery));
       onNotice(successMsg);
     } catch (error) {
@@ -70,34 +83,87 @@ export function StoryGalleryManager({
     form.set("file", file);
     const response = await fetch("/api/story-gallery/upload", { method: "POST", body: form });
     const data = await response.json().catch(() => ({})) as { id?: string; url?: string; error?: string };
-    if (!response.ok || !data.url) throw new Error(data.error || "图片上传失败");
+    if (!response.ok || !data.url) {
+      if (response.status === 413) throw new Error("图片体积过大，请重试裁剪压缩");
+      if (response.status === 401) throw new Error("主厨登录已过期，请刷新页面重新登录");
+      throw new Error(data.error || `图片上传失败（HTTP ${response.status}）`);
+    }
     return { id: data.id || `story-${Date.now()}`, url: data.url };
   };
 
-  const triggerFilePick = (multiple: boolean, handler: (files: FileList) => Promise<void>) => {
+  const triggerFilePick = (multiple: boolean, handler: (files: FileList) => void) => {
     const input = fileInputRef.current;
     if (!input) return;
     input.multiple = multiple;
-    uploadHandlerRef.current = handler;
+    pickHandlerRef.current = handler;
     input.click();
   };
 
+  const startCropFlow = (files: File[], title: string, onDone: (items: StoryPhotoItem[]) => Promise<void>) => {
+    if (!files.length) return;
+    setCropQueue({ files, index: 0, title, collected: [], onDone });
+  };
+
+  const handleCropConfirm = async (croppedFile: File) => {
+    if (!cropQueue) return;
+    setSaving(true);
+    try {
+      const uploaded = await uploadSingleFile(croppedFile);
+      const nextCollected = [...cropQueue.collected, uploaded];
+      if (cropQueue.index + 1 < cropQueue.files.length) {
+        setCropQueue({
+          ...cropQueue,
+          index: cropQueue.index + 1,
+          collected: nextCollected,
+        });
+        setSaving(false);
+      } else {
+        const doneFn = cropQueue.onDone;
+        setCropQueue(null);
+        await doneFn(nextCollected);
+      }
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "上传失败");
+      setSaving(false);
+    }
+  };
+
+  const handleAutoCropRest = async () => {
+    if (!cropQueue) return;
+    setSaving(true);
+    try {
+      const remaining = cropQueue.files.slice(cropQueue.index);
+      const nextCollected = [...cropQueue.collected];
+      for (const file of remaining) {
+        const cropped = await autoCropImageTo4x5File(file);
+        nextCollected.push(await uploadSingleFile(cropped));
+      }
+      const doneFn = cropQueue.onDone;
+      setCropQueue(null);
+      await doneFn(nextCollected);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "批量上传失败");
+      setSaving(false);
+    }
+  };
+
   const replaceCover = (slot: "heroImage" | "chefPortrait") => {
-    triggerFilePick(false, async (files) => {
+    triggerFilePick(false, (files) => {
       const file = files[0];
       if (!file) return;
-      setSaving(true);
-      try {
-        const uploaded = await uploadSingleFile(file);
-        const next: StoryGalleryConfig = {
-          ...gallery,
-          [slot]: { ...uploaded, objectPosition: slot === "heroImage" ? "center 24%" : "center 20%" },
-        };
-        await persistGallery(next, slot === "heroImage" ? "首页首图已更新" : "个人形象照已更新");
-      } catch (error) {
-        onNotice(error instanceof Error ? error.message : "上传失败");
-        setSaving(false);
-      }
+      startCropFlow(
+        [file],
+        slot === "heroImage" ? "裁剪首页首图" : "裁剪个人形象照",
+        async (items) => {
+          const uploaded = items[0];
+          if (!uploaded) return;
+          const next: StoryGalleryConfig = {
+            ...gallery,
+            [slot]: { ...uploaded, objectPosition: "center" },
+          };
+          await persistGallery(next, slot === "heroImage" ? "首页首图已更新" : "个人形象照已更新");
+        },
+      );
     });
   };
 
@@ -127,37 +193,31 @@ export function StoryGalleryManager({
   };
 
   const replaceDeckItem = (deckKey: DeckKey, index: number) => {
-    triggerFilePick(false, async (files) => {
+    triggerFilePick(false, (files) => {
       const file = files[0];
       if (!file) return;
-      setSaving(true);
-      try {
-        const uploaded = await uploadSingleFile(file);
+      startCropFlow([file], "裁剪轮播照片", async (items) => {
+        const uploaded = items[0];
+        if (!uploaded) return;
         const list = [...gallery[deckKey]];
         list[index] = uploaded;
         await persistGallery({ ...gallery, [deckKey]: list }, "轮播照片已替换");
-      } catch (error) {
-        onNotice(error instanceof Error ? error.message : "替换失败");
-        setSaving(false);
-      }
+      });
     });
   };
 
   const addUploadedToDeck = (deckKey: DeckKey) => {
-    triggerFilePick(true, async (files) => {
-      if (!files.length) return;
-      setSaving(true);
-      try {
-        const added: StoryPhotoItem[] = [];
-        for (const file of Array.from(files).slice(0, 8)) {
-          added.push(await uploadSingleFile(file));
-        }
-        const nextList = [...added, ...gallery[deckKey]].slice(0, 24);
-        await persistGallery({ ...gallery, [deckKey]: nextList }, `已新增 ${added.length} 张照片到轮播`);
-      } catch (error) {
-        onNotice(error instanceof Error ? error.message : "上传失败");
-        setSaving(false);
-      }
+    triggerFilePick(true, (files) => {
+      const batch = Array.from(files).slice(0, 8);
+      if (!batch.length) return;
+      startCropFlow(
+        batch,
+        deckKey === "dishDeck" ? "裁剪厨房出品照片" : "裁剪备菜与餐桌照片",
+        async (items) => {
+          const nextList = [...items, ...gallery[deckKey]].slice(0, 24);
+          await persistGallery({ ...gallery, [deckKey]: nextList }, `已新增 ${items.length} 张照片到轮播`);
+        },
+      );
     });
   };
 
@@ -194,18 +254,31 @@ export function StoryGalleryManager({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         style={{ display: "none" }}
         onChange={(event) => {
           const files = event.currentTarget.files;
-          const handler = uploadHandlerRef.current;
-          uploadHandlerRef.current = null;
+          const handler = pickHandlerRef.current;
+          pickHandlerRef.current = null;
           if (files && files.length > 0 && handler) {
-            void handler(files);
+            handler(files);
           }
           event.currentTarget.value = "";
         }}
       />
+
+      {cropQueue && (
+        <StoryPhotoCropDialog
+          key={`${cropQueue.index}-${cropQueue.files[cropQueue.index]?.name}`}
+          file={cropQueue.files[cropQueue.index]}
+          title={cropQueue.title}
+          queueLabel={cropQueue.files.length > 1 ? `第 ${cropQueue.index + 1} / ${cropQueue.files.length} 张` : undefined}
+          busy={saving}
+          onCancel={() => setCropQueue(null)}
+          onConfirm={(croppedFile) => void handleCropConfirm(croppedFile)}
+          onAutoRest={cropQueue.files.length - cropQueue.index > 1 ? () => void handleAutoCropRest() : undefined}
+        />
+      )}
 
       <section className="panel">
         <div className="panel-title">
@@ -228,7 +301,7 @@ export function StoryGalleryManager({
             <div className="story-cover-meta">
               <strong>首页首图</strong>
               <div className="story-cover-actions">
-                <button type="button" className="primary-button" disabled={saving} onClick={() => replaceCover("heroImage")}>上传替换</button>
+                <button type="button" className="primary-button" disabled={saving} onClick={() => replaceCover("heroImage")}>上传并裁剪</button>
                 <select
                   aria-label="快速切换首图"
                   value=""
@@ -255,7 +328,7 @@ export function StoryGalleryManager({
             <div className="story-cover-meta">
               <strong>个人形象照</strong>
               <div className="story-cover-actions">
-                <button type="button" className="primary-button" disabled={saving} onClick={() => replaceCover("chefPortrait")}>上传替换</button>
+                <button type="button" className="primary-button" disabled={saving} onClick={() => replaceCover("chefPortrait")}>上传并裁剪</button>
                 <select
                   aria-label="快速切换形象照"
                   value=""
