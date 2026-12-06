@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ManagedDish } from "../kitchen-types";
+import type { Dish } from "../menu";
 import {
   BUILTIN_STORY_PRESETS,
   DEFAULT_STORY_GALLERY,
@@ -16,7 +16,7 @@ export function StoryGalleryManager({
   dishes,
   onNotice,
 }: {
-  dishes: ManagedDish[];
+  dishes: Dish[];
   onNotice: (message: string) => void;
 }) {
   const [gallery, setGallery] = useState<StoryGalleryConfig>(DEFAULT_STORY_GALLERY);
