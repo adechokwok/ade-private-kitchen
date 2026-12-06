@@ -2,35 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import {
+  DEFAULT_STORY_GALLERY,
+  normalizeStoryGalleryConfig,
+  type StoryGalleryConfig,
+  type StoryPhotoItem,
+} from "../story-gallery";
 
 type StoryTone = "tone-paper" | "tone-linen" | "tone-sand" | "tone-cream";
 
-type DeckPhoto = {
-  src: string;
-  alt?: string;
-  objectPosition?: string;
-};
-
-const DISH_DECK_PHOTOS: DeckPhoto[] = [
-  { src: "/story/story-wings.jpg" },
-  { src: "/story/story-noodle.jpg" },
-  { src: "/story/story-shrimp.jpg", objectPosition: "center 75%" },
-  { src: "/story/story-tomato.jpg" },
-  { src: "/story/story-ribs.jpg" },
-  { src: "/story/story-fish.jpg" },
-  { src: "/story/story-salmon.jpg" },
-  { src: "/story/story-puff.jpg" },
-];
-
-const KITCHEN_DECK_PHOTOS: DeckPhoto[] = [
-  { src: "/story/story-prep.jpg" },
-  { src: "/story/story-counter.jpg" },
-  { src: "/story/story-chicken.jpg" },
-  { src: "/story/story-table.jpg" },
-  { src: "/story/story-squirtle.jpg" },
-];
-
-function IosPhotoDeck({ photos }: { photos: DeckPhoto[] }) {
+function IosPhotoDeck({ photos }: { photos: StoryPhotoItem[] }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const draggedRef = useRef(false);
@@ -98,6 +79,7 @@ function IosPhotoDeck({ photos }: { photos: DeckPhoto[] }) {
       track.scrollLeft = startScroll - dx * 1.4;
     };
 
+    cardRefs.current = cardRefs.current.slice(0, photos.length);
     updateDeck();
     track.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
@@ -113,14 +95,14 @@ function IosPhotoDeck({ photos }: { photos: DeckPhoto[] }) {
       window.removeEventListener("mouseup", onMouseUp);
       track.removeEventListener("mousemove", onMouseMove);
     };
-  }, [photos.length]);
+  }, [photos]);
 
   return (
     <div className="story-deck-block">
       <div ref={trackRef} className="story-deck-track">
         {photos.map((photo, idx) => (
           <div
-            key={photo.src}
+            key={`${photo.id}-${idx}`}
             ref={(el) => {
               cardRefs.current[idx] = el;
             }}
@@ -139,8 +121,8 @@ function IosPhotoDeck({ photos }: { photos: DeckPhoto[] }) {
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={photo.src}
-              alt={photo.alt ?? ""}
+              src={photo.url}
+              alt=""
               style={photo.objectPosition ? { objectPosition: photo.objectPosition } : undefined}
               loading={idx < 2 ? "eager" : "lazy"}
               decoding="async"
@@ -151,7 +133,7 @@ function IosPhotoDeck({ photos }: { photos: DeckPhoto[] }) {
       </div>
       <div className="story-deck-dots" aria-hidden="true">
         {photos.map((photo, idx) => (
-          <span key={photo.src} className={idx === activeIdx ? "active" : undefined} />
+          <span key={`${photo.id}-${idx}`} className={idx === activeIdx ? "active" : undefined} />
         ))}
       </div>
     </div>
@@ -173,6 +155,7 @@ export function StoryHome({
   const heroBgRef = useRef<HTMLImageElement | null>(null);
   const heroBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const [gallery, setGallery] = useState<StoryGalleryConfig>(DEFAULT_STORY_GALLERY);
   const [tone, setTone] = useState<StoryTone>("tone-paper");
   const [overHero, setOverHero] = useState(true);
   const [showTopCta, setShowTopCta] = useState(false);
@@ -182,6 +165,21 @@ export function StoryHome({
     const target = rootRef.current?.querySelector<HTMLElement>("#story-about");
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/story-gallery", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { gallery?: unknown } | null) => {
+        if (active && data?.gallery) {
+          setGallery(normalizeStoryGalleryConfig(data.gallery));
+        }
+      })
+      .catch(() => { /* keep default gallery */ });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -288,7 +286,13 @@ export function StoryHome({
       {/* Hero Screen */}
       <section className="story-hero-screen" data-story-tone="tone-paper">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img ref={heroBgRef} className="story-hero-bg" src="/story/hero-pot.jpg" alt="阿德小厨房热菜上桌" />
+        <img
+          ref={heroBgRef}
+          className="story-hero-bg"
+          src={gallery.heroImage.url}
+          style={{ objectPosition: gallery.heroImage.objectPosition || "center 24%" }}
+          alt="阿德小厨房"
+        />
         <div className="story-hero-scrim" aria-hidden="true" />
         <div className="story-hero-content">
           {inviteBanner && <div className="story-invite-pill">✦ {inviteBanner}</div>}
@@ -330,7 +334,13 @@ export function StoryHome({
 
           <div className="story-chef-portrait">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/story/chef-ade.jpg" alt="主厨阿德" loading="lazy" decoding="async" />
+            <img
+              src={gallery.chefPortrait.url}
+              style={{ objectPosition: gallery.chefPortrait.objectPosition || "center 20%" }}
+              alt="主厨阿德"
+              loading="lazy"
+              decoding="async"
+            />
           </div>
 
           <div className="story-reading-essay">
@@ -358,7 +368,7 @@ export function StoryHome({
             <p className="story-read-line">话先说在前头：窃菜不能算偷，做饭人的事，能算偷么。</p>
           </div>
 
-          <IosPhotoDeck photos={DISH_DECK_PHOTOS} />
+          <IosPhotoDeck photos={gallery.dishDeck} />
         </div>
       </section>
 
@@ -377,7 +387,7 @@ export function StoryHome({
             <p className="story-read-line">至于油盐酱醋这些打底的佐料，都是我自己用顺手的牌子，毕竟收工后我自己也是吃锅里剩下的那口。</p>
           </div>
 
-          <IosPhotoDeck photos={KITCHEN_DECK_PHOTOS} />
+          <IosPhotoDeck photos={gallery.kitchenDeck} />
         </div>
       </section>
 

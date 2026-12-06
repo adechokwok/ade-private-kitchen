@@ -17,6 +17,7 @@ import { InviteQrDialog } from "./components/invite-qr-dialog";
 import { MenuFontLibrary } from "./components/menu-font-library";
 import { OrderSuccessDialog } from "./components/order-success-dialog";
 import { StatusUpdateDialog } from "./components/status-update-dialog";
+import { StoryGalleryManager } from "./components/story-gallery-manager";
 import { StoryHome } from "./components/story-home";
 import { prepareMenuArtworkForExport } from "./menu-export";
 import { normalizedIngredientName, prepActionForIngredient, shoppingLocation } from "./procurement-domain";
@@ -3027,6 +3028,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             <button className={chefView === "banquet" ? "active" : ""} onClick={() => setChefView("banquet")}>宴席编排 <b>18</b></button>
             <button className={chefView === "menuManager" ? "active" : ""} onClick={() => setChefView("menuManager")}>菜单与菜谱 <b>{dishCatalog.filter((dish) => dish.active !== false).length}</b></button>
             <button className={chefView === "invitations" ? "active" : ""} onClick={() => setChefView("invitations")}>共享饭局 <b>{invites.filter((invite) => invite.active).length}</b></button>
+            <button className={chefView === "storyGallery" ? "active" : ""} onClick={() => setChefView("storyGallery")}>首页画廊</button>
             <button className={chefView === "journals" ? "active" : ""} onClick={() => setChefView("journals")}>餐桌日记 <b>{journals.length}</b></button>
             <button className={chefView === "dataTransfer" ? "active" : ""} onClick={() => setChefView("dataTransfer")}>数据迁移</button>
           </div>
@@ -3379,6 +3381,8 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
                 <section className="panel"><div className="panel-title"><div><span>RECENTLY ARCHIVED</span><h2>最近归档</h2></div><small>{recentDoneOrders.length} 场</small></div>{recentDoneOrders.length === 0 ? <div className="empty compact"><span>🍽️</span><p>确认归档后的饭局会出现在这里。</p></div> : <div className="order-list archived-list">{recentDoneOrders.map((order) => renderOrderCard(order, true))}</div>}{archivedOrders.length > recentDoneOrders.length && <section className="order-archive"><button type="button" className="order-archive-toggle" onClick={() => setArchiveOpen((value) => !value)} aria-expanded={archiveOpen}><span><b>全部订单归档</b><small>包含已完成和已取消的历史饭局</small></span><strong>{archivedOrders.length} 份 {archiveOpen ? "收起 ↑" : "查看 ↓"}</strong></button>{archiveOpen && <div className="order-list archived-list">{archivedOrders.map((order) => renderOrderCard(order, true))}</div>}</section>}</section>
               </div>
             </section>
+          ) : chefView === "storyGallery" ? (
+            <StoryGalleryManager dishes={dishCatalog} onNotice={setNotice} />
           ) : chefView === "dataTransfer" ? (
             <DataTransferPanel
               importing={dataImporting}

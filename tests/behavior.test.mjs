@@ -430,6 +430,46 @@ test("real HTTP workflows with an isolated SQLite database", { timeout: 120000 }
     assert.equal(m2Leave.data.deletedDinner, true);
     assert.equal((await api(multiUrl)).status, 404);
   });
+  await t.test("chef can upload, reorder, save, and reset homepage story gallery", async () => {
+    const initial = await api("/api/story-gallery");
+    assert.equal(initial.status, 200);
+    assert.equal(initial.data.gallery.heroImage.url, "/story/hero-plating.jpg");
+    assert.equal(initial.data.gallery.chefPortrait.url, "/story/chef-portrait-film.jpg");
+    assert.equal(initial.data.gallery.kitchenDeck[0].url, "/story/story-ham-hands.jpg");
+
+    // Guests cannot update or upload story gallery
+    assert.equal((await api("/api/story-gallery", { reset: true }, false, "PUT")).status, 401);
+
+    // Chef uploads a custom photo
+    const fakeJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+    const form = new FormData();
+    form.set("file", new Blob([fakeJpg], { type: "image/jpeg" }), "test-dish.jpg");
+    const uploadRes = await fetch(base + "/api/story-gallery/upload", { method: "POST", headers: { cookie }, body: form });
+    assert.equal(uploadRes.status, 201);
+    const uploaded = await uploadRes.json();
+    assert.match(uploaded.url, /^\/api\/story-gallery\/image\/[a-f0-9]+\.jpg$/);
+
+    const imgRes = await fetch(base + uploaded.url);
+    assert.equal(imgRes.status, 200);
+    assert.deepEqual(Buffer.from(await imgRes.arrayBuffer()), fakeJpg);
+
+    // Chef saves updated dishDeck with the newly uploaded image first
+    const customGallery = {
+      ...initial.data.gallery,
+      dishDeck: [{ id: "custom-1", url: uploaded.url }, ...initial.data.gallery.dishDeck],
+    };
+    const saved = await api("/api/story-gallery", { gallery: customGallery }, true, "PUT");
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.gallery.dishDeck[0].url, uploaded.url);
+
+    const reloaded = await api("/api/story-gallery");
+    assert.equal(reloaded.data.gallery.dishDeck[0].url, uploaded.url);
+
+    // Reset restores defaults
+    const reset = await api("/api/story-gallery", { reset: true }, true, "PUT");
+    assert.equal(reset.status, 200);
+    assert.equal(reset.data.gallery.dishDeck[0].url, "/story/story-wings.jpg");
+  });
   await t.test("shared submissions preserve dietary notes and basic dinner information", async () => {
     original = await invite(); await select(original);
     assert.equal((await submit({ ...original, guestToken: "invalid" }, { note: "花生过敏，绝对不要放" })).status, 403);

@@ -17,6 +17,8 @@ test("ships the private menu and chef workflow", async () => {
       readFile(new URL("../app/components/delete-order-dialog.tsx", import.meta.url), "utf8"),
       readFile(new URL("../app/components/invite-qr-dialog.tsx", import.meta.url), "utf8"),
       readFile(new URL("../app/components/story-home.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/components/story-gallery-manager.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/story-gallery.ts", import.meta.url), "utf8"),
     ]).then((files) => files.join("\n")),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../next.config.ts", import.meta.url), "utf8"),

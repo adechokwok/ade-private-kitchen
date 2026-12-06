@@ -163,5 +163,5 @@ export type BanquetTemplate =
   | "antique-post"
   | "bistro-handwritten";
 export type BanquetFontId = string;
-export type ChefView = "accepting" | "shopping" | "cooking" | "serving" | "banquet" | "menuManager" | "invitations" | "journals" | "dataTransfer";
+export type ChefView = "accepting" | "shopping" | "cooking" | "serving" | "banquet" | "menuManager" | "invitations" | "storyGallery" | "journals" | "dataTransfer";
 export type StatusUpdateDraft = { orderId: string; status: Order["status"]; note: string };
