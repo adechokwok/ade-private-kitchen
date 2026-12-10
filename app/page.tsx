@@ -2,7 +2,7 @@
 
 import { ArchiveCardArc, ArchiveSideNotes, MenuCardCourses } from "./components/menu-card-content";
 
-import { ChangeEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, CSSProperties, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { kitchenDate, courseForRecipe, parseDinnerPasscode, procurementKey } from "./kitchen-domain";
 import { categories, type Dish, type Ingredient } from "./menu";
@@ -227,7 +227,13 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const [banquetTime, setBanquetTime] = useState("18:30");
   const [banquetFontId, setBanquetFontId] = useState<BanquetFontId>(defaultBanquetFont);
   const [banquetShowDescriptions, setBanquetShowDescriptions] = useState(true);
+  const [banquetTextScale, setBanquetTextScale] = useState(1);
   const [menuFonts, setMenuFonts] = useState<MenuFont[]>(banquetFonts);
+  const [banquetEditorTab, setBanquetEditorTab] = useState<"setup" | "copy" | "dishes">("setup");
+  const [banquetPreviewZoom, setBanquetPreviewZoom] = useState<1 | 1.15 | 1.3>(1);
+  const [banquetFullscreenOpen, setBanquetFullscreenOpen] = useState(false);
+  const [loadedMenuFonts, setLoadedMenuFonts] = useState<Record<string, boolean>>({ "system-serif": true });
+  const [loadingMenuFontId, setLoadingMenuFontId] = useState("");
   const [banquetMessage, setBanquetMessage] = useState("为喜欢的人认真做一桌饭");
   const [banquetSubtitle, setBanquetSubtitle] = useState(banquetTemplates[0].subtitle);
   const [banquetOccasion, setBanquetOccasion] = useState(banquetTemplates[0].occasion);
@@ -252,10 +258,11 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   const draftCache = useRef<Record<string, { draft: BanquetDraft; revision: number }>>({});
   const draftQueue = useRef(Promise.resolve());
   const draftBlocked = useRef(new Set<string>());
-  const currentDraft = useMemo<BanquetDraft>(() => ({ template: banquetTemplate, items: banquetItems, title: banquetTitle, templateName: banquetTemplateName, date: banquetDate, time: banquetTime, message: banquetMessage, subtitle: banquetSubtitle, occasion: banquetOccasion, chefCredit: banquetChefCredit, fontId: banquetFontId, showDescriptions: banquetShowDescriptions, guestCount: banquetGuestCount, courseEdits: banquetCourseEdits, dishEdits: banquetDishEdits }), [banquetTemplate, banquetItems, banquetTitle, banquetTemplateName, banquetDate, banquetTime, banquetMessage, banquetSubtitle, banquetOccasion, banquetChefCredit, banquetFontId, banquetShowDescriptions, banquetGuestCount, banquetCourseEdits, banquetDishEdits]);
+  const currentDraft = useMemo<BanquetDraft>(() => ({ template: banquetTemplate, items: banquetItems, title: banquetTitle, templateName: banquetTemplateName, date: banquetDate, time: banquetTime, message: banquetMessage, subtitle: banquetSubtitle, occasion: banquetOccasion, chefCredit: banquetChefCredit, fontId: banquetFontId, showDescriptions: banquetShowDescriptions, textScale: banquetTextScale, guestCount: banquetGuestCount, courseEdits: banquetCourseEdits, dishEdits: banquetDishEdits }), [banquetTemplate, banquetItems, banquetTitle, banquetTemplateName, banquetDate, banquetTime, banquetMessage, banquetSubtitle, banquetOccasion, banquetChefCredit, banquetFontId, banquetShowDescriptions, banquetTextScale, banquetGuestCount, banquetCourseEdits, banquetDishEdits]);
   const restoreDraft = (draft: BanquetDraft) => {
     const storedFont = draft.fontId && (validBanquetFonts.has(draft.fontId) || /^custom-[a-f0-9-]{36}$/.test(draft.fontId)) ? draft.fontId : defaultFontForTemplate(draft.template, menuFonts);
-    setBanquetTemplate(draft.template); setBanquetItems(draft.items); setBanquetTitle(draft.title); setBanquetTemplateName(draft.templateName); setBanquetDate(draft.date); setBanquetTime(draft.time || "18:30"); setBanquetFontId(storedFont); setBanquetShowDescriptions(draft.showDescriptions !== false); setBanquetMessage(draft.message); setBanquetSubtitle(draft.subtitle); setBanquetOccasion(draft.occasion); setBanquetChefCredit(draft.chefCredit); setBanquetGuestCount(draft.guestCount); setBanquetCourseEdits(draft.courseEdits); setBanquetDishEdits(draft.dishEdits);
+    const storedScale = typeof draft.textScale === "number" && Number.isFinite(draft.textScale) ? Math.min(1.4, Math.max(0.8, draft.textScale)) : 1;
+    setBanquetTemplate(draft.template); setBanquetItems(draft.items); setBanquetTitle(draft.title); setBanquetTemplateName(draft.templateName); setBanquetDate(draft.date); setBanquetTime(draft.time || "18:30"); setBanquetFontId(storedFont); setBanquetShowDescriptions(draft.showDescriptions !== false); setBanquetTextScale(storedScale); setBanquetMessage(draft.message); setBanquetSubtitle(draft.subtitle); setBanquetOccasion(draft.occasion); setBanquetChefCredit(draft.chefCredit); setBanquetGuestCount(draft.guestCount); setBanquetCourseEdits(draft.courseEdits); setBanquetDishEdits(draft.dishEdits);
   };
   const cacheDraft = (scope: string, draft: BanquetDraft) => {
     draftCache.current[scope] = { draft, revision: draftCache.current[scope]?.revision || 0 };
@@ -681,13 +688,17 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
   };
 
   const selectBanquetTemplate = (template: typeof banquetTemplates[number]) => {
+    const prev = activeBanquetTemplate;
+    const prevDefaultFont = defaultFontForTemplate(prev.id, menuFonts);
     setBanquetTemplate(template.id);
-    setBanquetFontId(defaultFontForTemplate(template.id, menuFonts));
-    setBanquetTemplateName(template.name);
-    setBanquetTitle(template.defaultTitle);
-    setBanquetMessage(template.defaultMessage);
-    setBanquetSubtitle(template.subtitle);
-    setBanquetOccasion(template.occasion);
+    if (!banquetFontId || banquetFontId === prevDefaultFont) {
+      selectBanquetFont(defaultFontForTemplate(template.id, menuFonts));
+    }
+    if (!banquetTemplateName.trim() || banquetTemplateName === prev.name) setBanquetTemplateName(template.name);
+    if (!banquetTitle.trim() || banquetTitle === prev.defaultTitle) setBanquetTitle(template.defaultTitle);
+    if (!banquetMessage.trim() || banquetMessage === prev.defaultMessage) setBanquetMessage(template.defaultMessage);
+    if (!banquetSubtitle.trim() || banquetSubtitle === prev.subtitle) setBanquetSubtitle(template.subtitle);
+    if (!banquetOccasion.trim() || banquetOccasion === prev.occasion) setBanquetOccasion(template.occasion);
   };
 
   const addBanquetDish = () => {
@@ -770,6 +781,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
         template: banquetTemplate,
         fontId: banquetFontId,
         showDescriptions: banquetShowDescriptions,
+        textScale: banquetTextScale,
         templateName: banquetTemplateName || activeBanquetTemplate.name,
         subtitle: banquetSubtitle || activeBanquetTemplate.subtitle,
         occasion: banquetOccasion || activeBanquetTemplate.occasion,
@@ -2549,12 +2561,67 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
     }
   };
 
+  const compiledMenuFontCss = useMemo(() => menuFontCss(menuFonts), [menuFonts]);
+
+  useEffect(() => {
+    if (mode !== "chef" || (chefView !== "banquet" && chefView !== "accepting")) return;
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    let cancelled = false;
+    const warmFonts = async () => {
+      await Promise.resolve();
+      const ordered = [
+        ...menuFonts.filter((f) => f.id === banquetFontId),
+        ...menuFonts.filter((f) => f.id !== banquetFontId),
+      ].filter((f) => f.id !== "system-serif" && Boolean(f.fileUrl));
+      for (const font of ordered) {
+        if (cancelled) return;
+        const spec = `400 24px "AdeMenuFont-${font.id}"`;
+        if (document.fonts.check(spec)) {
+          setLoadedMenuFonts((cur) => (cur[font.id] ? cur : { ...cur, [font.id]: true }));
+          continue;
+        }
+        if (font.id === banquetFontId) setLoadingMenuFontId(font.id);
+        try {
+          await document.fonts.load(spec, "阿德小厨房今晚家宴菜品");
+          if (!cancelled) {
+            setLoadedMenuFonts((cur) => (cur[font.id] ? cur : { ...cur, [font.id]: true }));
+          }
+        } catch { /* ignore individual font load error */ }
+        if (!cancelled && font.id === banquetFontId) setLoadingMenuFontId("");
+      }
+    };
+    void warmFonts();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, chefView, menuFonts, banquetFontId]);
+
+  const selectBanquetFont = (fontId: string) => {
+    setBanquetFontId(fontId);
+    if (fontId === "system-serif" || typeof document === "undefined" || !("fonts" in document)) return;
+    const spec = `400 24px "AdeMenuFont-${fontId}"`;
+    if (document.fonts.check(spec)) {
+      setLoadedMenuFonts((cur) => (cur[fontId] ? cur : { ...cur, [fontId]: true }));
+      return;
+    }
+    setLoadingMenuFontId(fontId);
+    void document.fonts.load(spec, "阿德小厨房今晚家宴菜品")
+      .then(() => setLoadedMenuFonts((cur) => ({ ...cur, [fontId]: true })))
+      .catch(() => {})
+      .finally(() => setLoadingMenuFontId((cur) => (cur === fontId ? "" : cur)));
+  };
+
   const renderBanquetComposer = () => (
     <section className="banquet-builder acceptance-composer" aria-labelledby="banquet-builder-title">
       <div className="banquet-tools panel">
         <div className="panel-title"><div><span>ORDER TO MENU</span><h2 id="banquet-builder-title">把点单编成正式宴席菜单</h2></div><small>接单 → 编排 → 导出</small></div>
+        <div className="banquet-step-tabs" role="tablist" aria-label="宴席编排步骤">
+          <button type="button" role="tab" aria-selected={banquetEditorTab === "setup"} className={banquetEditorTab === "setup" ? "active" : ""} onClick={() => setBanquetEditorTab("setup")}>1. 饭局与模板</button>
+          <button type="button" role="tab" aria-selected={banquetEditorTab === "copy"} className={banquetEditorTab === "copy" ? "active" : ""} onClick={() => setBanquetEditorTab("copy")}>2. 文字与字体</button>
+          <button type="button" role="tab" aria-selected={banquetEditorTab === "dishes"} className={banquetEditorTab === "dishes" ? "active" : ""} onClick={() => setBanquetEditorTab("dishes")}>3. 调整菜品 ({banquetDishes.length})</button>
+        </div>
         <div className="banquet-tool-body">
-          <div className="banquet-step">
+          <div className={`banquet-step${banquetEditorTab === "setup" ? "" : " is-tab-hidden"}`}>
             <div className="banquet-step-title"><b>1</b><div><strong>选择这场饭局</strong><small>菜品、人数、日期与客人留言会一起带入</small></div></div>
             <select value={banquetOrderId} onChange={(event) => composeFromOrder(event.target.value)} aria-label="选择朋友的订单">
               <option value="">选择一个订单…</option>
@@ -2565,15 +2632,15 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
             {activeOrders.length === 0 && <p className="banquet-hint">目前没有进行中的订单，也可以先从下方菜谱库加入菜品，做一张备用菜单。</p>}
           </div>
 
-          <div className="banquet-step">
+          <div className={`banquet-step${banquetEditorTab === "setup" ? "" : " is-tab-hidden"}`}>
             <div className="banquet-step-title"><b>2</b><div><strong>选择与场合一致的模板</strong><small>模板会同步匹配标题、祝福语、配色和装饰元素</small></div></div>
             <div className="template-picker">
               {banquetTemplates.map((template) => <button type="button" className={banquetTemplate === template.id ? `template-choice ${template.id} active` : `template-choice ${template.id}`} key={template.id} onClick={() => selectBanquetTemplate(template)}><span>{template.mark}</span><strong>{template.name}</strong><small>{template.occasion}</small></button>)}
             </div>
           </div>
 
-          <div className="banquet-step">
-            <div className="banquet-step-title"><b>3</b><div><strong>确认宴席文字</strong><small>自动匹配模板后，仍可改成你自己的语气</small></div></div>
+          <div className={`banquet-step${banquetEditorTab === "copy" ? "" : " is-tab-hidden"}`}>
+            <div className="banquet-step-title"><b>3</b><div><strong>确认宴席文字与字体</strong><small>自动匹配模板后，仍可改成你自己的语气</small></div></div>
             <div className="banquet-fields">
               <label><span>菜单标题</span><input value={banquetTitle} onChange={(event) => setBanquetTitle(event.target.value)} maxLength={32} /></label>
               <label><span>菜单署名</span><input value={banquetTemplateName} onChange={(event) => setBanquetTemplateName(event.target.value)} maxLength={24} /></label>
@@ -2582,13 +2649,13 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
               <label><span>菜单副标题</span><input value={banquetSubtitle} onChange={(event) => setBanquetSubtitle(event.target.value)} maxLength={60} /></label>
               <label><span>场合文字</span><input value={banquetOccasion} onChange={(event) => setBanquetOccasion(event.target.value)} maxLength={32} /></label>
               <label><span>用餐人数</span><input type="number" min="1" max="20" value={banquetGuestCount || ""} placeholder="自由菜单可选" onChange={(event) => setBanquetGuestCount(Math.min(20, Math.max(0, Number(event.target.value) || 0)))} /></label>
-          <div className="wide"><span>菜单字体</span><select value={banquetFontId} onChange={(event) => setBanquetFontId(event.target.value)}>{menuFonts.map((font) => <option key={font.id} value={font.id}>{font.name} · {font.style}</option>)}</select><small className={`banquet-font-specimen menu-font-${banquetFontId}`}>阿德小厨房 · 今晚家宴 · {menuFonts.find((font) => font.id === banquetFontId)?.style || "当前模板默认字体"}</small><small className="banquet-font-hint">选择模板时会先套用该模板的默认字体；手动选择后会随草稿和正式菜单保存。</small><MenuFontLibrary fonts={menuFonts} selectedId={banquetFontId} onFontsChange={setMenuFonts} onSelect={setBanquetFontId} /></div>
+              <div className="wide"><span>菜单字体</span><select value={banquetFontId} onChange={(event) => selectBanquetFont(event.target.value)}>{menuFonts.map((font) => <option key={font.id} value={font.id}>{font.name} · {font.style}</option>)}</select><small className={`banquet-font-specimen menu-font-${banquetFontId}`}>阿德小厨房 · 今晚家宴 · {menuFonts.find((font) => font.id === banquetFontId)?.style || "当前模板默认字体"}</small><small className="banquet-font-hint">选择模板时会先套用该模板的默认字体；手动选择后会随草稿和正式菜单保存。</small><MenuFontLibrary fonts={menuFonts} selectedId={banquetFontId} onFontsChange={setMenuFonts} onSelect={selectBanquetFont} onFontReady={(id) => setLoadedMenuFonts((cur) => ({ ...cur, [id]: true }))} /></div>
               <label className="wide"><span>写给客人的话</span><input value={banquetMessage} onChange={(event) => setBanquetMessage(event.target.value)} maxLength={70} /></label>
               <label className="wide"><span>菜单落款</span><input value={banquetChefCredit} onChange={(event) => setBanquetChefCredit(event.target.value)} maxLength={50} /></label>
             </div>
           </div>
 
-          <div className="banquet-step">
+          <div className={`banquet-step${banquetEditorTab === "dishes" ? "" : " is-tab-hidden"}`}>
             <div className="banquet-step-title"><b>4</b><div><strong>调整菜品和栏目</strong><small>按前菜 → 热菜 → 主食 → 汤饮甜品自动排列，栏目内仍可手动调整</small></div></div>
             <div className="banquet-add-row"><select value={banquetDishId} onChange={(event) => setBanquetDishId(event.target.value)} aria-label="从菜谱库选择菜品"><option value="">从我的菜谱库添加…</option>{dishCatalog.filter((dish) => !banquetItems.some((item) => item.dishId === dish.id)).map((dish) => <option value={dish.id} key={dish.id}>{dish.name} · {dish.category}</option>)}</select><button type="button" onClick={addBanquetDish}>＋ 加入</button></div>
             <div className="temporary-banquet-dish">
@@ -2617,26 +2684,113 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
       </div>
 
       <aside className="banquet-preview-wrap">
-        <div className="menu-description-control"><button type="button" aria-pressed={banquetShowDescriptions} onClick={() => setBanquetShowDescriptions((current) => !current)}>{banquetShowDescriptions ? "隐藏菜品介绍" : "显示菜品介绍"}</button><small>{banquetShowDescriptions ? "介绍会显示在预览、导出和朋友端菜单中" : "介绍已收起，预览、导出和朋友端菜单都会隐藏"}</small></div>
-        <div ref={banquetPreviewRef} className={`banquet-preview template-${banquetTemplate} menu-font-${banquetFontId}`}>
-          <div className="menu-card-header">
-            {banquetTemplate === "archive-ledger" && <ArchiveCardArc id="archive-ledger-arc" />}
-            {banquetTemplate !== "archive-ledger" && <small>阿德小厨房 · PRIVATE KITCHEN</small>}
-            {banquetTemplate !== "archive-ledger" && <h2>{banquetTitle || activeBanquetTemplate.defaultTitle}</h2>}
-            {banquetTemplate !== "archive-ledger" && <p><strong>{banquetTemplateName || activeBanquetTemplate.name}</strong><span>{banquetSubtitle || activeBanquetTemplate.subtitle}</span></p>}
-            <div className="archive-card-meta"><span>{banquetDate || "择日相聚"}{banquetTime ? ` · ${banquetTime}` : ""}</span>{banquetTemplate !== "archive-ledger" && <span>{banquetOccasion || activeBanquetTemplate.occasion}</span>}{banquetGuestCount > 0 && <span>{banquetGuestCount} 位宾客</span>}</div>
-            {banquetTemplate === "archive-ledger" && <div className="archive-card-ribbon">{banquetTitle || activeBanquetTemplate.defaultTitle}</div>}
+        <div className="banquet-quick-fonts" aria-label="快速切换菜单字体">
+          <span className="banquet-quick-fonts-label">字体秒切{loadingMenuFontId ? "（加载中…）" : ""}</span>
+          <div className="banquet-quick-fonts-list">
+            {menuFonts.map((font) => (
+              <button
+                type="button"
+                key={font.id}
+                className={`banquet-font-pill${banquetFontId === font.id ? " active" : ""}${loadedMenuFonts[font.id] ? " ready" : ""}`}
+                onClick={() => selectBanquetFont(font.id)}
+              >
+                {font.name}
+                {loadingMenuFontId === font.id ? <em>…</em> : loadedMenuFonts[font.id] ? <i>✓</i> : null}
+              </button>
+            ))}
           </div>
-          {banquetTemplate === "archive-ledger" && <ArchiveSideNotes />}
-          <MenuCardCourses template={banquetTemplate} showDescriptions={banquetShowDescriptions}
-            courses={banquetCourses.map(course => ({ ...course, ...courseText(course), dishes: banquetDishes.filter(item => item.course === course.id).map(({ dish }) => dishText(dish)) }))}
-            emptyContent={<div className="menu-card-placeholder"><span>MENU</span><p>加入菜品后，这里会生成与“{activeBanquetTemplate.name}”相匹配的完整菜单。</p></div>} />
-          <div className="menu-card-footer"><span>—</span><p>{banquetMessage || activeBanquetTemplate.defaultMessage}</p><small>{banquetChefCredit}</small></div>
+        </div>
+        <div className="banquet-text-scale-bar" aria-label="整体文字比例缩放">
+          <span className="banquet-quick-fonts-label">整体字号 {Math.round(banquetTextScale * 100)}%</span>
+          <input
+            type="range"
+            min="0.8"
+            max="1.4"
+            step="0.05"
+            value={banquetTextScale}
+            aria-label="菜单文字整体比例缩放"
+            onChange={(event) => setBanquetTextScale(Number(event.target.value))}
+          />
+          <div className="banquet-zoom-controls">
+            {([
+              { label: "小", val: 0.85 },
+              { label: "标准", val: 1 },
+              { label: "大", val: 1.15 },
+              { label: "特大", val: 1.3 },
+            ] as const).map((preset) => (
+              <button
+                type="button"
+                key={preset.label}
+                className={Math.abs(banquetTextScale - preset.val) < 0.01 ? "active" : ""}
+                onClick={() => setBanquetTextScale(preset.val)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="menu-description-control">
+          <button type="button" aria-pressed={banquetShowDescriptions} onClick={() => setBanquetShowDescriptions((current) => !current)}>{banquetShowDescriptions ? "隐藏菜品介绍" : "显示菜品介绍"}</button>
+          <div className="banquet-zoom-controls" aria-label="预览缩放">
+            {([1, 1.15, 1.3] as const).map((level) => (
+              <button type="button" key={level} className={banquetPreviewZoom === level ? "active" : ""} onClick={() => setBanquetPreviewZoom(level)}>
+                {level === 1 ? "视图 100%" : level === 1.15 ? "视图 115%" : "视图 130%"}
+              </button>
+            ))}
+            <button type="button" onClick={() => setBanquetFullscreenOpen(true)}>全屏看清</button>
+          </div>
+        </div>
+        <div className={`banquet-preview-stage${banquetPreviewZoom > 1 ? " is-zoomed" : ""}`}>
+          <div className="banquet-preview-scaler" style={banquetPreviewZoom > 1 ? { zoom: banquetPreviewZoom } : undefined}>
+            <div ref={banquetPreviewRef} className={`banquet-preview template-${banquetTemplate} menu-font-${banquetFontId}`} style={{ "--menu-text-scale": String(banquetTextScale) } as CSSProperties}>
+              <div className="menu-card-header">
+                {banquetTemplate === "archive-ledger" && <ArchiveCardArc id="archive-ledger-arc" />}
+                {banquetTemplate !== "archive-ledger" && <small>阿德小厨房 · PRIVATE KITCHEN</small>}
+                {banquetTemplate !== "archive-ledger" && <h2>{banquetTitle || activeBanquetTemplate.defaultTitle}</h2>}
+                {banquetTemplate !== "archive-ledger" && <p><strong>{banquetTemplateName || activeBanquetTemplate.name}</strong><span>{banquetSubtitle || activeBanquetTemplate.subtitle}</span></p>}
+                <div className="archive-card-meta"><span>{banquetDate || "择日相聚"}{banquetTime ? ` · ${banquetTime}` : ""}</span>{banquetTemplate !== "archive-ledger" && <span>{banquetOccasion || activeBanquetTemplate.occasion}</span>}{banquetGuestCount > 0 && <span>{banquetGuestCount} 位宾客</span>}</div>
+                {banquetTemplate === "archive-ledger" && <div className="archive-card-ribbon">{banquetTitle || activeBanquetTemplate.defaultTitle}</div>}
+              </div>
+              {banquetTemplate === "archive-ledger" && <ArchiveSideNotes />}
+              <MenuCardCourses template={banquetTemplate} showDescriptions={banquetShowDescriptions}
+                courses={banquetCourses.map(course => ({ ...course, ...courseText(course), dishes: banquetDishes.filter(item => item.course === course.id).map(({ dish }) => dishText(dish)) }))}
+                emptyContent={<div className="menu-card-placeholder"><span>MENU</span><p>加入菜品后，这里会生成与“{activeBanquetTemplate.name}”相匹配的完整菜单。</p></div>} />
+              <div className="menu-card-footer"><span>—</span><p>{banquetMessage || activeBanquetTemplate.defaultMessage}</p><small>{banquetChefCredit}</small></div>
+            </div>
+          </div>
         </div>
         <button type="button" className="publish-menu-button" disabled={menuPublishing || !selectedBanquetOrder || !banquetDishes.length} onClick={() => void publishBanquetMenu()}><span aria-hidden="true">↗</span><strong>{menuPublishing ? "正在推送菜单…" : parsePublishedMenu(selectedBanquetOrder) ? "更新朋友端正式菜单" : "推送到点菜人的进度页"}</strong><small>{selectedBanquetOrder ? `发给 ${selectedBanquetOrder.customerName} · 之后修改可再次推送` : "自由菜单可直接导出 PNG、JPG 或 PDF"}</small></button>
-        <div className="preview-actions"><button type="button" className="quiet" onClick={() => { setBanquetItems([]); setBanquetOrderId(""); setBanquetGuestCount(0); setBanquetTitle(activeBanquetTemplate.defaultTitle); setBanquetTemplateName(activeBanquetTemplate.name); setBanquetDate(kitchenDate()); setBanquetMessage(activeBanquetTemplate.defaultMessage); setBanquetSubtitle(activeBanquetTemplate.subtitle); setBanquetOccasion(activeBanquetTemplate.occasion); setBanquetDishEdits({}); setBanquetCourseEdits({}); }}>清空重排</button><div className="export-options" aria-label="导出菜单格式"><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("png")}>{menuExporting === "png" ? "生成中…" : "PNG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("jpeg")}>{menuExporting === "jpeg" ? "生成中…" : "JPG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("pdf")}>{menuExporting === "pdf" ? "生成中…" : "PDF 文件"}</button></div></div>
+        <div className="preview-actions"><button type="button" className="quiet" onClick={() => { setBanquetItems([]); setBanquetOrderId(""); setBanquetGuestCount(0); setBanquetTextScale(1); setBanquetFontId(defaultFontForTemplate(activeBanquetTemplate.id, menuFonts)); setBanquetTitle(activeBanquetTemplate.defaultTitle); setBanquetTemplateName(activeBanquetTemplate.name); setBanquetDate(kitchenDate()); setBanquetMessage(activeBanquetTemplate.defaultMessage); setBanquetSubtitle(activeBanquetTemplate.subtitle); setBanquetOccasion(activeBanquetTemplate.occasion); setBanquetDishEdits({}); setBanquetCourseEdits({}); }}>清空重排</button><div className="export-options" aria-label="导出菜单格式"><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("png")}>{menuExporting === "png" ? "生成中…" : "PNG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("jpeg")}>{menuExporting === "jpeg" ? "生成中…" : "JPG 图片"}</button><button type="button" className="export" disabled={menuExporting !== null} onClick={() => exportBanquetMenu("pdf")}>{menuExporting === "pdf" ? "生成中…" : "PDF 文件"}</button></div></div>
         <p className="preview-tip">推送后，朋友的实时进度页会自动出现这张菜单；PNG、JPG 适合发微信，PDF 适合留存。</p>
       </aside>
+
+      {banquetFullscreenOpen && (
+        <div className="overlay banquet-fullscreen-overlay" onMouseDown={(event) => event.target === event.currentTarget && setBanquetFullscreenOpen(false)}>
+          <div className="banquet-fullscreen-shell">
+            <div className="banquet-fullscreen-bar">
+              <strong>全屏高清预览 · {activeBanquetTemplate.name}</strong>
+              <button type="button" onClick={() => setBanquetFullscreenOpen(false)}>关闭预览 ×</button>
+            </div>
+            <div className="banquet-fullscreen-body">
+              <div className={`banquet-preview is-fullscreen template-${banquetTemplate} menu-font-${banquetFontId}`} style={{ "--menu-text-scale": String(banquetTextScale) } as CSSProperties}>
+                <div className="menu-card-header">
+                  {banquetTemplate === "archive-ledger" && <ArchiveCardArc id="archive-ledger-arc-full" />}
+                  {banquetTemplate !== "archive-ledger" && <small>阿德小厨房 · PRIVATE KITCHEN</small>}
+                  {banquetTemplate !== "archive-ledger" && <h2>{banquetTitle || activeBanquetTemplate.defaultTitle}</h2>}
+                  {banquetTemplate !== "archive-ledger" && <p><strong>{banquetTemplateName || activeBanquetTemplate.name}</strong><span>{banquetSubtitle || activeBanquetTemplate.subtitle}</span></p>}
+                  <div className="archive-card-meta"><span>{banquetDate || "择日相聚"}{banquetTime ? ` · ${banquetTime}` : ""}</span>{banquetTemplate !== "archive-ledger" && <span>{banquetOccasion || activeBanquetTemplate.occasion}</span>}{banquetGuestCount > 0 && <span>{banquetGuestCount} 位宾客</span>}</div>
+                  {banquetTemplate === "archive-ledger" && <div className="archive-card-ribbon">{banquetTitle || activeBanquetTemplate.defaultTitle}</div>}
+                </div>
+                {banquetTemplate === "archive-ledger" && <ArchiveSideNotes />}
+                <MenuCardCourses template={banquetTemplate} showDescriptions={banquetShowDescriptions}
+                  courses={banquetCourses.map(course => ({ ...course, ...courseText(course), dishes: banquetDishes.filter(item => item.course === course.id).map(({ dish }) => dishText(dish)) }))}
+                  emptyContent={<div className="menu-card-placeholder"><span>MENU</span><p>加入菜品后，这里会生成完整菜单。</p></div>} />
+                <div className="menu-card-footer"><span>—</span><p>{banquetMessage || activeBanquetTemplate.defaultMessage}</p><small>{banquetChefCredit}</small></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 
@@ -2656,7 +2810,7 @@ export default function Home({ initialMode = "menu", chefUser = "", initialInvit
 
   return (
     <main className={mode === "menu" ? (showingStoryHome ? "friend-menu is-story-stage" : "friend-menu is-order-stage") : "chef-shell"}>
-      <style>{menuFontCss(menuFonts)}</style>
+      <style>{compiledMenuFontCss}</style>
       {mode === "chef" && (
         <header className="topbar">
           <Link className="brand" href="/" onClick={handleInviteLogoTap} aria-label="回到菜单">

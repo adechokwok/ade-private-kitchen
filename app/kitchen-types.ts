@@ -17,6 +17,7 @@ export type PublishedMenu = {
   occasion: string;
   fontId?: BanquetFontId;
   showDescriptions?: boolean;
+  textScale?: number;
   guestCount?: number;
   chefCredit?: string;
   courses: PublishedMenuCourse[];
@@ -139,6 +140,7 @@ export type BanquetDraft = {
   chefCredit: string;
   fontId?: BanquetFontId;
   showDescriptions?: boolean;
+  textScale?: number;
   guestCount: number;
   courseEdits: Partial<Record<BanquetCourse, { label: string; english: string }>>;
   dishEdits: Record<string, { name: string; description: string }>;

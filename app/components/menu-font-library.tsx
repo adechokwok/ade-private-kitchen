@@ -3,11 +3,12 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import type { MenuFont } from "../menu-fonts-shared";
 
-export function MenuFontLibrary({ fonts, selectedId, onFontsChange, onSelect }: {
+export function MenuFontLibrary({ fonts, selectedId, onFontsChange, onSelect, onFontReady }: {
   fonts: MenuFont[];
   selectedId: string;
   onFontsChange: (fonts: MenuFont[]) => void;
   onSelect: (id: string) => void;
+  onFontReady?: (id: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -25,8 +26,25 @@ export function MenuFontLibrary({ fonts, selectedId, onFontsChange, onSelect }: 
       const response = await fetch("/api/menu-fonts", { method: "POST", body: form });
       const payload = await response.json() as { fonts?: MenuFont[]; error?: string };
       if (!response.ok || !payload.fonts) throw new Error(payload.error || "字体导入失败");
+      const existingIds = new Set(fonts.map((font) => font.id));
+      const newlyAdded = payload.fonts.filter((font) => font.kind === "custom" && !existingIds.has(font.id));
+      // Register newly uploaded font bytes directly into document.fonts so switching is 0ms instant
+      if (typeof FontFace !== "undefined" && typeof document !== "undefined" && "fonts" in document) {
+        await Promise.all(newlyAdded.map(async (font, idx) => {
+          const file = files[idx];
+          if (!file) return;
+          try {
+            const buffer = await file.arrayBuffer();
+            const face = new FontFace(`AdeMenuFont-${font.id}`, buffer);
+            await face.load();
+            document.fonts.add(face);
+            onFontReady?.(font.id);
+          } catch { /* fallback to @font-face network load */ }
+        }));
+      }
       onFontsChange(payload.fonts);
-      setMessage(`已导入 ${files.length} 款字体`);
+      if (newlyAdded[0]) onSelect(newlyAdded[0].id);
+      setMessage(`已导入 ${files.length} 款字体，可立即秒切`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "字体导入失败"); }
     finally { setBusy(false); }
   };
