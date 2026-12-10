@@ -5305,29 +5305,6 @@ p { text-wrap: pretty; }
   min-height: 820px;
   padding: 64px 52px 44px;
 }
-.chef-shell .banquet-preview .menu-card-header > div {
-  font-size: 12px;
-}
-.chef-shell .banquet-preview .menu-card-courses h3 span {
-  font-size: 17px;
-}
-.chef-shell .banquet-preview .menu-card-courses h3 small {
-  font-size: 10px;
-}
-.chef-shell .banquet-preview .menu-card-courses article strong {
-  font-size: 20px;
-  line-height: 1.45;
-}
-.chef-shell .banquet-preview .menu-card-courses article span {
-  font-size: 13px;
-  line-height: 1.65;
-}
-.chef-shell .banquet-preview .menu-card-footer p {
-  font-size: 13px;
-}
-.chef-shell .banquet-preview .menu-card-footer small {
-  font-size: 10px;
-}
 .chef-shell .publish-menu-button,
 .chef-shell .preview-actions {
   width: min(100%, 660px);
@@ -5402,107 +5379,106 @@ p { text-wrap: pretty; }
 }
 
 /* Proportional text scaling + minimum crisp readability across ALL 18 templates */
-.banquet-preview {
+.banquet-preview.banquet-preview {
   --menu-text-scale: 1;
 }
-.banquet-preview .menu-card-header > small {
+.banquet-preview.banquet-preview .menu-card-header > small {
   font-size: calc(10px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-header h2 {
+.banquet-preview.banquet-preview .menu-card-header h2 {
   font-size: calc(clamp(38px, 4.4vw, 52px) * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-header > p {
+.banquet-preview.banquet-preview .menu-card-header > p,
+.banquet-preview.banquet-preview .menu-card-header > p strong,
+.banquet-preview.banquet-preview .menu-card-header > p span {
   font-size: calc(13px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-header > p strong {
-  font-size: calc(13px * var(--menu-text-scale, 1));
-}
-.banquet-preview .menu-card-header > div {
+.banquet-preview.banquet-preview .menu-card-header > div {
   font-size: calc(12px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-courses h3 span {
+.banquet-preview.banquet-preview .menu-card-courses section h3 span {
   font-size: calc(17px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-courses h3 small {
+.banquet-preview.banquet-preview .menu-card-courses section h3 small {
   font-size: calc(10.5px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-courses article strong {
+.banquet-preview.banquet-preview .menu-card-courses article strong {
   font-size: calc(20px * var(--menu-text-scale, 1));
   line-height: 1.45;
 }
-.banquet-preview .menu-card-courses article span {
+.banquet-preview.banquet-preview .menu-card-courses article span {
   font-size: calc(13.5px * var(--menu-text-scale, 1));
   line-height: 1.65;
 }
-.banquet-preview .menu-card-footer p {
+.banquet-preview.banquet-preview .menu-card-footer p {
   font-size: calc(13.5px * var(--menu-text-scale, 1));
 }
-.banquet-preview .menu-card-footer small {
+.banquet-preview.banquet-preview .menu-card-footer small {
   font-size: calc(10.5px * var(--menu-text-scale, 1));
 }
 
 /* Explicit readability floors & proportional scaling for custom-styled templates */
-.banquet-preview.template-birthday .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-birthday .menu-card-courses article span {
   font-size: calc(13px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-archive-ledger .menu-card-courses h3 span {
+.banquet-preview.banquet-preview.template-archive-ledger .menu-card-courses section h3 span {
   font-size: calc(16px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-archive-ledger .menu-card-courses article strong {
+.banquet-preview.banquet-preview.template-archive-ledger .menu-card-courses article strong {
   font-size: calc(17px * var(--menu-text-scale, 1));
   line-height: 1.38;
 }
-.banquet-preview.template-archive-ledger .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-archive-ledger .menu-card-courses article span {
   font-size: calc(12px * var(--menu-text-scale, 1));
   line-height: 1.5;
 }
-.banquet-preview.template-archive-ledger .menu-card-footer p {
+.banquet-preview.banquet-preview.template-archive-ledger .menu-card-footer p {
   font-size: calc(13px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-archive-ledger .menu-card-footer small {
+.banquet-preview.banquet-preview.template-archive-ledger .menu-card-footer small {
   font-size: calc(10.5px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-xuan-paper .menu-card-courses h3 span {
-  font-size: calc(18px * var(--menu-text-scale, 1));
+.banquet-preview.banquet-preview.template-xuan-paper .menu-card-courses section h3 span {
+  font-size: calc(19px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-xuan-paper .menu-card-courses article strong {
+.banquet-preview.banquet-preview.template-xuan-paper .menu-card-courses article strong {
   font-size: calc(20px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-xuan-paper .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-xuan-paper .menu-card-courses article span {
   font-size: calc(13px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-ingredient-atlas .menu-card-courses h3 span {
+.banquet-preview.banquet-preview.template-ingredient-atlas .menu-card-courses section h3 span {
   font-size: calc(17px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-ingredient-atlas .menu-card-courses h3 small {
+.banquet-preview.banquet-preview.template-ingredient-atlas .menu-card-courses section h3 small {
   font-size: calc(10.5px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-ingredient-atlas .menu-card-courses article strong {
+.banquet-preview.banquet-preview.template-ingredient-atlas .menu-card-courses article strong {
   font-size: calc(18.5px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-ingredient-atlas .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-ingredient-atlas .menu-card-courses article span {
   font-size: calc(12.5px * var(--menu-text-scale, 1));
   line-height: 1.55;
 }
-.banquet-preview.template-antique-post .menu-card-courses h3 span {
+.banquet-preview.banquet-preview.template-antique-post .menu-card-courses section h3 span {
   font-size: calc(18px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-antique-post .menu-card-courses article strong {
+.banquet-preview.banquet-preview.template-antique-post .menu-card-courses article strong {
   font-size: calc(19px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-antique-post .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-antique-post .menu-card-courses article span {
   font-size: calc(13px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-bistro-handwritten .menu-card-courses h3 span {
+.banquet-preview.banquet-preview.template-bistro-handwritten .menu-card-courses section h3 span {
   font-size: calc(21px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-bistro-handwritten .menu-card-courses article strong {
+.banquet-preview.banquet-preview.template-bistro-handwritten .menu-card-courses article strong {
   font-size: calc(22px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-bistro-handwritten .menu-card-courses article span {
+.banquet-preview.banquet-preview.template-bistro-handwritten .menu-card-courses article span {
   font-size: calc(14px * var(--menu-text-scale, 1));
 }
-.banquet-preview.template-bistro-handwritten .menu-card-footer p {
+.banquet-preview.banquet-preview.template-bistro-handwritten .menu-card-footer p {
   font-size: calc(17px * var(--menu-text-scale, 1));
 }
 
